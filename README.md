@@ -10,6 +10,20 @@
 
 ## 開発を始める
 
+Node.js 24 以上と npm を用意し、リポジトリの直下で次の順に実行します。
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
+
+`npm ci` は `package-lock.json` に記録した版の依存パッケージをインストールします。`npm run typecheck` は `cli/` を Node.js 用、`web/` をブラウザ用の型定義で順に検査します。
+
+`npm test` は両ディレクトリの `*.test.ts` を Node.js 上で実行します。ブラウザの画面操作は対象外です。
+
+Issue #1 の検証では、ローカルに新しくクローンした環境（Node.js 26.14.0、npm 11.21.3）で上の3コマンドを実行しました。依存関係の復元と型検査に成功し、CLI と Web のテストが各1件通りました。さらに、CLI で `document`、Web で `process` を参照するコードを一時的に追加し、それぞれ型検査でエラーになることを確認しました。
+
 [開発手順](AGENTS.md) に従います。Codexでこのディレクトリを開き、新しいセッションで次のように依頼できます。
 
     $poteto-mode docs/REVIEW.md 第3節に沿って、書籍JSONの形式と内部参照を検査するTypeScript CLIを作ってください。
