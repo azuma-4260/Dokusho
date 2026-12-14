@@ -1,3 +1,4 @@
+import { reviewCoverage } from "./coverage.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -60,18 +61,6 @@ function paragraphs(chapter: Chapter): Block[] {
         raw, clean: raw.replace(/\r?\n/g, ""), flags: part.flags ?? [],
       }));
   });
-}
-
-function checkCoverage(blocks: Block[], extraction: Extraction) {
-  const pending = new Set(blocks.map(b => b.block));
-  for (const { block, status, ids, why } of extraction.coverage) {
-    if (!pending.delete(block)) throw Error(`${block} の処置が重複しているか、章の範囲外です`);
-    if (status !== "採用" && !why?.trim()) throw Error(`${block} の処置に理由が必要です`);
-    if ((status === "重複" || status === "採用") && !ids?.some(id => id.trim())) {
-      throw Error(`${block} の${status === "重複" ? "統合先" : "採用先"}が必要です`);
-    }
-  }
-  if (pending.size) throw Error(`${[...pending].join(", ")} の処置がありません`);
 }
 
 function hash(text: string) {
@@ -167,7 +156,8 @@ export function structure(
     const blocks = grouped[index];
     const text = stage(`chapters/${id}.json`, revision, { blocks: hash(lines(blocks)) }, () => {
       const extraction = extract(id, structuredClone(blocks));
-      checkCoverage(blocks, extraction);
+      const { errors } = reviewCoverage(blocks, extraction.coverage, "抽出");
+      if (errors.length) throw Error(errors.join("\n"));
       return JSON.stringify(extraction);
     }, issues);
     inputs.set(id, { id, blocks, extraction: JSON.parse(text) });
