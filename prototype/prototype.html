@@ -1,0 +1,602 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>文脈 ｜ 選び直す自由</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#232f32;background:#faf9f5;font:15px/1.75 "Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",serif;--accent:#12655f;--line:#dedfd8}button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;border:1px solid transparent;background:none;padding:6px 11px;border-radius:7px;white-space:nowrap}button:hover,button.on{background:#e3ede9;color:var(--accent)}button:focus-visible{outline:2px solid #cb8140}button.primary{background:#175b55;color:white;padding:10px 20px}button.primary:hover{background:#10443f}header,.bar,.row{display:flex;align-items:center;gap:8px}header{background:#fffefa;height:66px;padding:0 3vw;border-bottom:1px solid var(--line)}.brand{font-size:21px;letter-spacing:.16em;font-weight:bold}.mark{display:inline-block;background:repeating-linear-gradient(90deg,#195a55 0 4px,transparent 4px 8px);width:21px;height:20px;transform:skewY(-18deg);margin-right:12px;vertical-align:-2px}.fill{flex:1}.muted,small{font-size:12px;color:#697371}.tag{color:var(--accent);font-size:12px;letter-spacing:.15em}.shelf{max-width:1040px;margin:auto;padding:7vh 30px}h1,h2,h3,p{margin:0 0 14px}h1{font-size:32px;letter-spacing:.08em}h2{font-size:23px}h3{font-size:17px}input,textarea{background:#fffefa;border:1px solid #d9dcd4;padding:10px 15px;border-radius:8px;width:100%}input{max-width:335px}.book{display:flex;gap:7%;align-items:center;padding:46px 6%;margin:22px 0;border-block:1px solid var(--line);background:linear-gradient(108deg,#efece2,transparent)}.cover{position:relative;display:block;overflow:hidden;background:linear-gradient(90deg,#143d3c,#31645d 4%,#154744 6%,#1f5451 10%,#0e403f);width:242px;aspect-ratio: .7;flex:none;border-radius:3px 7px 7px 3px;color:#fff9e4;box-shadow:2px 3px #e7e2cf,4px 5px #18413e,7px 16px 24px #2c251c30;text-align:left}.cover:hover{background:#1d5351;color:white}.cover b{position:absolute;top:9%;right:14%;writing-mode:vertical-rl;letter-spacing:.2em;font-size:27px;font-weight:400}.cover span{position:absolute;top:11%;right:38%;writing-mode:vertical-rl;letter-spacing:.35em}.cover:after{content:'';position:absolute;width:125%;height:90%;bottom:-25%;left:-39%;border-radius:50%;background:repeating-radial-gradient(ellipse,transparent 0 8px,#d7c091 9px,transparent 10px);transform:rotate(30deg)}.summary{max-width:420px}.summary p{line-height:2;margin:20px 0 28px}.bar{height:48px;border-bottom:1px solid var(--line);padding:0 14px;overflow:auto;background:#fffefa;font-size:13px}.bar button{padding:4px 9px}.main{display:flex;height:calc(100dvh - 114px)}aside{background:#fffefa;width:280px;flex:none;padding:25px;border-right:1px solid var(--line);overflow:auto}aside p{font-size:14px;line-height:2}hr{border:none;border-top:1px solid var(--line);margin:20px 0}.stage{position:relative;flex:1;min-width:0;overflow:hidden;background:radial-gradient(#cfd5d1 .85px,transparent 1px) 0 0/19px 19px,#f7f8f5;touch-action:none;cursor:grab}.plane{position:absolute;transform-origin:0 0;padding:20px;width:max-content}.grid{display:grid;position:relative;gap:80px 104px;justify-items:center;align-items:center}.box{position:relative;z-index:1;width:max-content;border:1px solid #bfcac4;background:#fffefa;border-radius:13px;box-shadow:0 3px 8px #19352f0a;cursor:default}.open{padding:13px;background:#edf3ef;border-color:#99b6a9}.open>.grid{margin:20px 10px 10px}.box.ai{border:2px dashed #b68943;background:#fffaf0}.box.final{border-color:#227065;box-shadow:inset 4px 0 #227065}.card{display:block;white-space:normal;text-align:left;width:244px;padding:16px 18px 8px;line-height:1.7;min-height:100px}.card b{font-size:18px;display:block;margin-bottom:6px}.box>.row{padding:0 8px 6px;font-size:13px;color:var(--accent)}.box>.row button{padding:3px 8px}.grid>svg{position:absolute;inset:0;overflow:visible;pointer-events:none}.edge,.and{position:absolute;transform:translate(-50%,-50%);background:#fffefa;border:1px solid #c7d7ce;color:#235c56;font-size:13px;line-height:1.6;z-index:2;padding:3px 8px;border-radius:16px;box-shadow:0 1px 3px #192d2912}.and{background:#1e625d;color:white}.dock{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);background:white;border:1px solid var(--line);box-shadow:0 3px 13px #18393212;border-radius:12px;display:flex;align-items:center;padding:3px;cursor:auto;font-size:14px}.dock button{padding:6px 13px}.read{overflow:auto;padding:38px max(6%,(100% - 650px)/2);flex:1;background:#fffefa}.read>p{font-size:20px;line-height:2}.item{width:100%;text-align:left;padding:11px 9px;border-bottom:1px solid var(--line);white-space:normal;border-radius:2px}.item small{display:block}.pill{background:#eef3ee;color:#245e58;font-size:13px;margin:3px}.hint,blockquote{padding:12px 16px;background:#f2f3ed;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}.warn{background:#fdf2de;color:#70440e}dialog{color:inherit;background:#fffefa;border:1px solid #d7ddd7;width:min(490px,95vw);max-height:88dvh;padding:24px;border-radius:16px;box-shadow:0 14px 64px #102a2822}dialog::backdrop{background:#10232144}dialog .row{flex-wrap:wrap}dialog h2{margin:0}textarea{height:128px}a{color:#185e57}summary{cursor:pointer;color:#21615a}#toast{position:fixed;bottom:8px;right:10px;background:#234c46;color:white;padding:6px 15px;border-radius:9px;font-size:13px;pointer-events:none;z-index:20}#toast:empty{display:none}.crumb{max-width:25vw;overflow:hidden;text-overflow:ellipsis}button{transition:background .15s}
+@media(max-width:760px){header{padding:0 8px;gap:0;font-size:13px}.brand{font-size:17px;padding:6px}.mark{width:14px;margin-right:6px}.shelf{padding:30px 20px}.shelf>.row,.book{display:block}.cover{margin:0 auto 30px;width:190px}.cover b{font-size:22px}.book{padding:28px 20px}.summary p{margin:12px 0}.bar{padding:0 5px;gap:1px}.read{padding:25px 20px}.wide{display:none}aside{position:absolute;z-index:6;height:calc(100dvh - 114px);box-shadow:10px 10px 18px #1232}.crumb{max-width:33vw}header button{padding:6px}.dock{bottom:14px}.dock button{padding:7px 11px}dialog{padding:16px}}
+</style>
+<body><div id="app"></div><dialog id="pop"></dialog><div id="toast" role="status"></div>
+<script>
+const D={
+  "format": "1.0",
+  "book": {
+    "id": "choice",
+    "version": 1,
+    "title": "選び直す自由",
+    "author": "水野 透",
+    "edition": "試作短論・初版",
+    "categories": [
+      "哲学",
+      "倫理"
+    ],
+    "overview": "昨日の約束を守ることと、今日の判断を変えること。二つが衝突するとき、私たちは誰に何を説明するのか。",
+    "thesis": "他者が頼りにした約束を変えるとき、自由には、相手が選び直せる条件を取り戻す責任が伴う。",
+    "cover": null,
+    "fictional": true
+  },
+  "roots": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g"
+  ],
+  "nodes": [
+    {
+      "id": "a",
+      "title": "選択の自由",
+      "text": "自由には、一度決めたことを考え直す余地がある。",
+      "origin": "paraphrase",
+      "refs": [
+        "sa"
+      ],
+      "children": []
+    },
+    {
+      "id": "b",
+      "title": "約束の働き",
+      "text": "約束を受けた人は、それを前提に予定を組む。",
+      "origin": "paraphrase",
+      "refs": [
+        "sb"
+      ],
+      "children": [
+        "h",
+        "i",
+        "j"
+      ]
+    },
+    {
+      "id": "h",
+      "title": "迎えの約束",
+      "text": "友人は駅まで迎えに来ると約束した。",
+      "origin": "paraphrase",
+      "refs": [
+        "sh"
+      ],
+      "children": []
+    },
+    {
+      "id": "i",
+      "title": "消えた代案",
+      "text": "私は宿の予約を取り消した。",
+      "origin": "paraphrase",
+      "refs": [
+        "si"
+      ],
+      "children": [
+        "k",
+        "l"
+      ]
+    },
+    {
+      "id": "k",
+      "title": "取り消しの期限",
+      "text": "宿の無料取消は正午までだった。",
+      "origin": "paraphrase",
+      "refs": [
+        "sk"
+      ],
+      "children": []
+    },
+    {
+      "id": "l",
+      "title": "正午の判断",
+      "text": "私は正午前に部屋を手放した。",
+      "origin": "paraphrase",
+      "refs": [
+        "sl"
+      ],
+      "children": []
+    },
+    {
+      "id": "j",
+      "title": "予定の依存",
+      "text": "迎えが来なければ、私は泊まる場所も失う。",
+      "origin": "paraphrase",
+      "refs": [
+        "sj"
+      ],
+      "children": []
+    },
+    {
+      "id": "c",
+      "title": "変更の代償",
+      "text": "直前の撤回は、相手が選べたはずの道を閉ざしうる。",
+      "origin": "paraphrase",
+      "refs": [
+        "sc"
+      ],
+      "children": [
+        "i",
+        "m"
+      ]
+    },
+    {
+      "id": "m",
+      "title": "満室の駅前",
+      "text": "到着した時には宿が満室だった。",
+      "origin": "paraphrase",
+      "refs": [
+        "sm"
+      ],
+      "children": []
+    },
+    {
+      "id": "d",
+      "title": "対等な自由",
+      "text": "自分の選び直しと相手の選び直しを対等に扱うべきだ。",
+      "origin": "implicit",
+      "refs": [
+        "sa",
+        "sc",
+        "se"
+      ],
+      "children": []
+    },
+    {
+      "id": "e",
+      "title": "応答の責任",
+      "text": "他者が頼りにした約束を変えるとき、自由には、相手が選び直せる条件を取り戻す責任が伴う。",
+      "origin": "explicit",
+      "refs": [
+        "se"
+      ],
+      "children": [
+        "o",
+        "p",
+        "q"
+      ]
+    },
+    {
+      "id": "o",
+      "title": "知らせる",
+      "text": "変更の可能性を早めに伝える。",
+      "origin": "paraphrase",
+      "refs": [
+        "so"
+      ],
+      "children": []
+    },
+    {
+      "id": "p",
+      "title": "代案を探す",
+      "text": "失われた選択肢に代わる手段を探す。",
+      "origin": "paraphrase",
+      "refs": [
+        "sp"
+      ],
+      "children": []
+    },
+    {
+      "id": "q",
+      "title": "相手に委ねる",
+      "text": "どの代案を選ぶかは相手が決める。",
+      "origin": "paraphrase",
+      "refs": [
+        "sq"
+      ],
+      "children": []
+    },
+    {
+      "id": "f",
+      "title": "約束の限界",
+      "text": "緊急時には、相手への事前の説明が難しい。",
+      "origin": "paraphrase",
+      "refs": [
+        "sf"
+      ],
+      "children": []
+    },
+    {
+      "id": "g",
+      "title": "事後の応答",
+      "text": "事前に伝えられなくても、後から事情を説明できる。",
+      "origin": "paraphrase",
+      "refs": [
+        "sg"
+      ],
+      "children": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "r1",
+      "scope": "root",
+      "parents": [
+        "b"
+      ],
+      "target": "c",
+      "kind": "因果",
+      "reason": "約束を頼りに代案を手放していたため、撤回が実際に選択肢を減らした。",
+      "origin": "synthesis",
+      "refs": [
+        "sb",
+        "sc"
+      ]
+    },
+    {
+      "id": "r2",
+      "scope": "root",
+      "parents": [
+        "a",
+        "c",
+        "d"
+      ],
+      "target": "e",
+      "kind": "帰結",
+      "reason": "自分が予定を変える自由、相手の選択肢への影響、双方を対等に扱う原則がそろって、相手に余地を返す義務を説明できる。",
+      "origin": "implicit",
+      "refs": [
+        "sa",
+        "sc",
+        "se"
+      ]
+    },
+    {
+      "id": "r3",
+      "scope": "root",
+      "parents": [
+        "f"
+      ],
+      "target": "e",
+      "kind": "限定",
+      "reason": "救助が優先されるとき、事前の連絡まで常に要求できるわけではない。",
+      "origin": "synthesis",
+      "refs": [
+        "se",
+        "sf"
+      ]
+    },
+    {
+      "id": "r4",
+      "scope": "root",
+      "parents": [
+        "g"
+      ],
+      "target": "e",
+      "kind": "具体化",
+      "reason": "後日の説明は、連絡ができなかった場合に残る応答の一例である。",
+      "origin": "synthesis",
+      "refs": [
+        "se",
+        "sg"
+      ]
+    },
+    {
+      "id": "r5",
+      "scope": "b",
+      "parents": [
+        "h"
+      ],
+      "target": "i",
+      "kind": "因果",
+      "reason": "迎えが確保されたと考えたため、宿の費用を避けた。",
+      "origin": "synthesis",
+      "refs": [
+        "sh",
+        "si"
+      ]
+    },
+    {
+      "id": "r6",
+      "scope": "b",
+      "parents": [
+        "i"
+      ],
+      "target": "j",
+      "kind": "帰結",
+      "reason": "宿を手放すことで、帰路の確保は友人に依存した。",
+      "origin": "synthesis",
+      "refs": [
+        "si",
+        "sj"
+      ]
+    },
+    {
+      "id": "r7",
+      "scope": "i",
+      "parents": [
+        "k"
+      ],
+      "target": "l",
+      "kind": "因果",
+      "reason": "取消料の発生が決断を早めた。",
+      "origin": "synthesis",
+      "refs": [
+        "sk",
+        "sl"
+      ]
+    },
+    {
+      "id": "r8",
+      "scope": "c",
+      "parents": [
+        "i"
+      ],
+      "target": "m",
+      "kind": "対比",
+      "reason": "昼には空いていた部屋が夜には埋まった。取消自体が満室の原因とは限らない。",
+      "origin": "synthesis",
+      "refs": [
+        "si",
+        "sm"
+      ]
+    },
+    {
+      "id": "r9",
+      "scope": "e",
+      "parents": [
+        "o"
+      ],
+      "target": "q",
+      "kind": "手段",
+      "reason": "早い連絡は、相手自身が判断する時間を残す。",
+      "origin": "synthesis",
+      "refs": [
+        "so",
+        "sq"
+      ]
+    },
+    {
+      "id": "r10",
+      "scope": "e",
+      "parents": [
+        "p"
+      ],
+      "target": "q",
+      "kind": "手段",
+      "reason": "別案の提示によっても、相手は自分で選べる。",
+      "origin": "synthesis",
+      "refs": [
+        "sp",
+        "sq"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "id": "sa",
+      "chapter": "一　約束",
+      "section": "選択の自由",
+      "page": "1",
+      "block": "p1.01",
+      "quote": "昨日の私に今日の私が何も言えないなら、選ぶ自由は一度しか働かない。"
+    },
+    {
+      "id": "sb",
+      "chapter": "一　約束",
+      "section": "約束の働き",
+      "page": "2",
+      "block": "p2.01",
+      "quote": "約束とは、相手にこちらの明日を一部、あてにしてよいと告げることである。"
+    },
+    {
+      "id": "sh",
+      "chapter": "一　約束",
+      "section": "迎えの約束",
+      "page": "3",
+      "block": "p3.01",
+      "quote": "最終列車で着く私に、友は車で迎えに行くと言った。"
+    },
+    {
+      "id": "si",
+      "chapter": "一　約束",
+      "section": "消えた代案",
+      "page": "4",
+      "block": "p4.01",
+      "quote": "私はその言葉を頼みに、駅前の宿を断った。"
+    },
+    {
+      "id": "sk",
+      "chapter": "一　約束",
+      "section": "取り消しの期限",
+      "page": "5",
+      "block": "p5.01",
+      "quote": "昼を過ぎれば、泊まらずとも一泊分を払う。"
+    },
+    {
+      "id": "sl",
+      "chapter": "二　余地",
+      "section": "正午の判断",
+      "page": "6",
+      "block": "p6.01",
+      "quote": "迎えがあるのに二重の支度は要らない。十一時に部屋を手放した。"
+    },
+    {
+      "id": "sj",
+      "chapter": "二　余地",
+      "section": "予定の依存",
+      "page": "7",
+      "block": "p7.01",
+      "quote": "迎えが消えても、手放した部屋が戻るわけではない。"
+    },
+    {
+      "id": "sc",
+      "chapter": "二　余地",
+      "section": "変更の代償",
+      "page": "8",
+      "block": "p8.01",
+      "quote": "駅に着いてから断られても、もう宿を選び直せなかった。"
+    },
+    {
+      "id": "sm",
+      "chapter": "二　余地",
+      "section": "満室の駅前",
+      "page": "9",
+      "block": "p9.01",
+      "quote": "列車を降りて見上げると、宿の窓は一つ残らず明るく、満室の札があった。"
+    },
+    {
+      "id": "se",
+      "chapter": "二　余地",
+      "section": "応答の責任",
+      "page": "10",
+      "block": "p10.01",
+      "quote": "他者が頼りにした約束を変えるとき、自由には、相手が選び直せる条件を取り戻す責任が伴う。"
+    },
+    {
+      "id": "so",
+      "chapter": "三　応答",
+      "section": "知らせる",
+      "page": "11",
+      "block": "p11.01",
+      "quote": "迷っている段階で知らせれば、相手はまだ宿を残せる。"
+    },
+    {
+      "id": "sp",
+      "chapter": "三　応答",
+      "section": "代案を探す",
+      "page": "12",
+      "block": "p12.01",
+      "quote": "もう遅ければ、別の宿や車を私も探そう。"
+    },
+    {
+      "id": "sq",
+      "chapter": "三　応答",
+      "section": "相手に委ねる",
+      "page": "13",
+      "block": "p13.01",
+      "quote": "代わりを探すことと、代わりを勝手に決めてしまうことを混同してはならない。"
+    },
+    {
+      "id": "sf",
+      "chapter": "三　応答",
+      "section": "約束の限界",
+      "page": "14",
+      "block": "p14.01",
+      "quote": "急病の人を前に、電話を先にせよとは言えない。"
+    },
+    {
+      "id": "sg",
+      "chapter": "三　応答",
+      "section": "事後の応答",
+      "page": "15",
+      "block": "p15.01",
+      "quote": "それでも翌朝、自分がなぜ来なかったのかを語ることはできる。"
+    }
+  ],
+  "terms": [
+    {
+      "id": "freedom",
+      "name": "自由",
+      "definition": "一度した選択を見直す余地。約束の場面では相手の余地も問われる。",
+      "stages": [
+        "a",
+        "c",
+        "e"
+      ],
+      "refs": [
+        "sa",
+        "sc",
+        "se"
+      ]
+    },
+    {
+      "id": "promise",
+      "name": "約束",
+      "definition": "自分の将来の行動を、相手の計画の前提として差し出すこと。",
+      "stages": [
+        "b",
+        "i",
+        "c"
+      ],
+      "refs": [
+        "sb",
+        "si",
+        "sc"
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "id": "u1",
+      "targets": [
+        "r2",
+        "e"
+      ],
+      "kind": "批判",
+      "text": "対等さだけから、どこまで代案探しを負担すべきかは決まらない。費用が極端に高ければどうか。",
+      "refs": [
+        "se",
+        "sp"
+      ]
+    },
+    {
+      "id": "u2",
+      "targets": [
+        "e",
+        "g"
+      ],
+      "kind": "緊張",
+      "text": "後日の説明だけで、既に失われた選択の余地を返せるかは未解決。",
+      "refs": [
+        "se",
+        "sg"
+      ]
+    }
+  ]
+}, B=D.book, $=id=>document.getElementById(id),N=Object.fromEntries([...D.nodes,...D.edges,...D.terms,...D.sources,B].map(x=>[x.id,x])),app=$('app'),pop=$('pop'),mobile=()=>innerWidth<=760;
+let st={open:[],path:[],history:[],notes:{},cam:null,mode:mobile()?'read':'graph',read:'e',crit:false},side=!mobile(),active=false,cam,tm;
+try{Object.assign(st,JSON.parse(localStorage.getItem('bun-v1')||'{}'))}catch{}
+function tell(t){$('toast').textContent=t;clearTimeout(tm);tm=setTimeout(()=>$('toast').textContent='',3000)}
+function save(){try{localStorage.setItem('bun-v1',JSON.stringify(st))}catch{tell('保存できません。この画面内のみ保持します。')}}
+const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),btn=(t,f,c='')=>'<button class="'+c+'" onclick="'+f+'">'+t+'</button>',label=id=>N[id].title||N[id].name||N[id].kind,call=(fn,id)=>fn+"('"+id+"')",item=(t,f)=>btn(t,f,'item'),detail=id=>call('info',id),origin=x=>({explicit:'明示的主張',paraphrase:'言い換え',synthesis:'統合・再構成',implicit:'AI補完・暗黙の前提',interpretation:'AI独自の解釈'})[x.origin]||'',ai=x=>['implicit','interpretation'].includes(x.origin);
+function home(){active=false;app.innerHTML='<header><b class="brand"><i class="mark"></i>文脈</b><span class="fill"></span><small>個人の本棚　／　試作版</small></header><main class="shelf"><div class="row"><h1>本棚</h1><span class="fill"></span><input type="search" aria-label="本棚を検索" placeholder="書名・著者・分類・概要・中心命題" oninput="search(this.value)"></div><small id="count">1 冊</small><section class="book" id="book">'+btn('<b>'+B.title+'</b><span>'+B.author+'</span>','enter()','cover')+'<div class="summary"><div class="tag">哲学　／　倫理　　架空の短論</div><h2>'+B.title+'</h2>'+B.author+'<p>'+B.overview+'</p>'+btn(st.history.length?'続きを開く　→':'書籍を開く　→','enter()','primary')+'</div></section><small>操作デモ　　書籍・引用はすべて創作です。メモと閲覧状態はこのブラウザに保存します。</small></main>'}
+function search(q){let t=[B.title,B.author,B.edition,...B.categories,B.overview,B.thesis].join(' ').normalize('NFKC').toLowerCase(),ok=q.normalize('NFKC').toLowerCase().trim().split(/\s+/).every(w=>t.includes(w));$('book').style.display=ok?'':'none';$('count').textContent=ok?'1 冊':'該当する書籍はありません'}
+function log(id){if(st.history[0]!==id)st.history=[id,...st.history].slice(0,100);save()}
+function enter(){active=true;log(B.id);render()}
+function modal(title,body){pop.innerHTML='<div class="row"><h2>'+title+'</h2><span class="fill"></span>'+btn('閉じる','pop.close()')+'</div><hr>'+body;pop.scrollTop=0;if(!pop.open)pop.showModal()}
+function historyView(){modal('閲覧履歴',st.history.map(id=>item(label(id)+(N[id].kind?' ・ '+N[id].parents.map(label).join(' ＋ ')+' → '+label(N[id].target):''),id===B.id?'pop.close()':detail(id))).join(''))}
+function glossary(){modal('用語集',D.terms.map(x=>item(x.name+'<small>'+x.definition+'</small>',detail(x.id))).join(''))}
+function notes(){modal('メモ',Object.keys(st.notes).map(id=>item(label(id)+'<small>'+esc(st.notes[id].slice(0,48))+'</small>',detail(id))).join('')||'対象の詳細を開くとメモを書けます。')}
+function memo(id){let links=(st.notes[id]||'').split(/(\[\[[a-z0-9_-]+\]\]|\*\*[^*]+\*\*)/g).map(t=>t.startsWith('[[')&&Object.hasOwn(N,t.slice(2,-2))?btn(label(t.slice(2,-2)),detail(t.slice(2,-2)),'pill'):t.startsWith('**')?'<strong>'+esc(t.slice(2,-2))+'</strong>':esc(t)).join('');return '<hr><b>メモ</b>　<small>参照ID　'+id+'</small>'+(links?'<div class="hint">'+links+'</div>':'')+'<textarea id="note" placeholder="**強調** や [[a]] で命題へのリンク">'+esc(st.notes[id]||'')+'</textarea><div class="row">'+btn('保存',call('writeNote',id),'primary')+'<small id="saved">空欄で保存すると削除</small></div>'}
+function writeNote(id){let v=$('note').value;if(v.trim())st.notes[id]=v;else delete st.notes[id];save();info(id);$('saved').textContent='反映しました';pop.scrollTop=pop.scrollHeight}
+function issue(id){return D.issues.filter(x=>x.targets.includes(id)&&(st.crit||x.kind!=='批判')).map(x=>'<div class="hint warn">'+(x.kind==='批判'?'AIによる批判':x.kind+'の可能性')+'　'+x.text+'</div>').join('')}
+function info(id){let x=N[id];if(x.children)st.read=id;log(id);let z='<div class="tag">'+origin(x)+'</div>';if(x.parents)z+='<p>'+x.parents.map(label).join(' ＋ ')+' → '+label(x.target)+'</p><h3>接続理由</h3>'+x.reason;else z+='<p>'+(x.text||x.definition||B.thesis)+'</p>';
+if(x.stages)z+='<b>概念の展開</b>'+x.stages.map((v,k)=>item((k+1)+'　'+label(v)+'<small>'+N[v].text+'</small>',detail(v))).join('');
+if(x.children)z+=btn('読解モードで開く',call('readNode',id),'pill')+D.terms.filter(t=>t.stages.includes(id)).map(t=>btn(t.name,detail(t.id),'pill')).join('');
+z+=issue(id);if(x.refs)z+='<details><summary>原文を確認（'+x.refs.length+'）</summary>'+x.refs.map(v=>{let s=N[v];return '<blockquote>'+s.quote+'<br><small>'+s.chapter+' ／ '+s.section+'　p.'+s.page+'</small></blockquote>'}).join('')+'</details>';modal(label(id),z+memo(id))}
+function readNode(id){pop.close();st.mode='read';st.read=id;log(id);render()}
+function reader(){let v=st.read,x=N[v];let list=(t,ids)=>ids.length?'<hr><b>'+t+'</b>'+ids.map(id=>item(label(id)+'　›<small>'+N[id].text+'</small>',call('readNode',id))).join(''):'';
+return '<article class="read"><div class="tag">'+origin(x)+'</div><h2>'+x.title+'</h2><p>'+x.text+'</p>'+btn('原文・メモ',detail(v),'pill')+issue(v)+list('一段下の論証',x.children)+D.edges.filter(e=>e.target===v||e.parents.includes(v)).map(e=>'<hr>'+btn(e.kind+' ・ 接続理由　↗',detail(e.id),'pill')+(e.parents.length>1?' すべて必要':'')+list(e.target===v?'この命題を支える関係':'接続先',e.target===v?e.parents:[e.target])).join('')+list('上位の命題',D.nodes.filter(n=>n.children.includes(v)).map(n=>n.id))+list('全体の命題',D.roots.filter(k=>k!==v))+'</article>'}
+const scope=()=>st.path.at(-1)||'root';
+function grid(id,key){let a=id==='root'?D.roots:N[id].children,pos={a:[2,1],b:[1,2],c:[2,2],d:[2,3],e:[3,2],f:[4,1],g:[4,3],o:[1,1],p:[1,2],q:[2,1]};
+return '<div class="grid" data-scope="'+id+'">'+a.map((v,k)=>{let x=N[v],p=key+'-'+v,open=st.open.includes(p),[col,row]=pos[v]||[k+1,1];if(mobile()) [col,row]=[row,col];return '<div id="'+p+'" data-v="'+v+'" style="grid-column:'+col+';grid-row:'+row+'" class="box '+(open?'open ':'')+(ai(x)?'ai ':'')+(v==='e'?'final':'')+'">'+btn('<b>'+x.title+'</b>'+x.text,x.children.length?call('toggle',p):detail(v),'card')+'<div class="row">'+(x.children.length?btn((open?'− ':'＋ ')+x.children.length,call('toggle',p))+btn('集中',call('focusOn',p)):'')+'<span class="fill"></span>'+btn('詳細',detail(v))+'</div>'+(open?grid(v,p):'')+'</div>'}).join('')+'</div>'}
+function wires(g){let vert=mobile(),svg='',chips='',k=g.dataset.scope,uid=g.parentElement.id+'arrow',pt=(a,b)=>vert?[b,a]:[a,b];function loc(v){let box=g.querySelector(':scope > [data-v="'+v+'"]'),{offsetLeft:x,offsetTop:y,offsetWidth:w,offsetHeight:h}=box;return vert?{a:y,b:x+w/2,w:h}:{a:x,b:y+h/2,w}}
+function chip(a,b,r,and=false){let [x,y]=pt(a,b);chips+='<button style="left:'+x+'px;top:'+y+'px" class="'+(and?'and':'edge')+'" onclick="info(\''+r.id+'\')">'+(and?'AND · ':'')+r.kind+'</button>'}
+function line(a,b,c,d,end=true){let mid=(a+c)/2;svg+='<path d="M '+pt(a,b)+' C '+pt(mid,b)+' '+pt(mid,d)+' '+pt(c,d)+'" fill="none" stroke="#6d918a" stroke-width="1.6" '+(end?'marker-end="url(#'+uid+')"':'')+'/>'}
+for(let r of D.edges.filter(r=>r.scope===k)){let t=loc(r.target),P=r.parents.map(loc);if(P.length>1){let m=t.a-(vert?40:52);for(let p of P)line(p.a+p.w,p.b,m,t.b,false);line(m,t.b,t.a-2,t.b);chip(m,t.b,r,true)}else{let p=P[0],rev=p.a>t.a,a=rev?p.a:p.a+p.w,c=rev?t.a+t.w+2:t.a-2;line(a,p.b,c,t.b);chip((a+c)/2,(p.b+t.b)/2,r)}}
+g.insertAdjacentHTML('beforeend','<svg width="100%" height="100%"><defs><marker id="'+uid+'" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6Z" fill="#6d918a"/></marker></defs>'+svg+'</svg>'+chips)}
+function move(){let p=$('plane');p.style.transform='translate('+cam.x+'px,'+cam.y+'px) scale('+cam.z+')';$('pct').textContent=Math.round(cam.z*100)+'%';st.cam=cam}
+function fit(){let p=$('plane'),r=$('stage'),w=r.clientWidth,h=r.clientHeight-66,z=Math.min(w/p.offsetWidth,h/p.offsetHeight,1.12);cam={x:(w-z*p.offsetWidth)/2,y:(h-z*p.offsetHeight)/2,z};move();save()}
+function zoom(f,x,y){let r=$('stage');x??=r.clientWidth/2;y??=r.clientHeight/2;let z=Math.max(.08,Math.min(2.5,cam.z*f));cam={x:x-(x-cam.x)*z/cam.z,y:y-(y-cam.y)*z/cam.z,z};move();save()}
+function toggle(p){let before=$(p).querySelector('.card').getBoundingClientRect(),v=p.split('-').at(-1);st.open=st.open.includes(p)?st.open.filter(x=>x!==p&&!x.startsWith(p+'-')):[...st.open,p];st.read=v;log(v);render();let after=$(p).querySelector('.card').getBoundingClientRect();cam.x+=before.left-after.left;cam.y+=before.top-after.top;move();save()}
+function focusOn(p){st.stack??={};st.stack[st.path.join('-')]=cam;st.path=p.split('-').slice(1);st.read=scope();log(scope());render(true)}
+function back(k){if(!k&&!st.path.length){fit();return}st.path=st.path.slice(0,k);st.cam=st.stack?.[st.path.join('-')];render()}
+function graph(){let r=$('stage'),pts=new Map(),drag=false;document.querySelectorAll('.grid').forEach(wires);cam=st.cam;if(!cam)fit();else move();
+r.onwheel=e=>{e.preventDefault();let a=r.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0018),e.clientX-a.x,e.clientY-a.y)};
+let span=()=>{let [a,b]=[...pts.values()];return b?Math.hypot(a.x-b.x,a.y-b.y):0};
+r.onpointerdown=e=>{if(e.target.closest('.dock'))return;if(!pts.size)drag=false;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(!e.target.closest('button'))r.setPointerCapture(e.pointerId)};
+r.onpointermove=e=>{let a=pts.get(e.pointerId);if(!a)return;let x=e.clientX,y=e.clientY,dx=x-a.x,dy=y-a.y,old=span();if(!drag&&Math.hypot(dx,dy)<4)return;drag=true;r.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x,y});if(old){let [p,q]=[...pts.values()],b=r.getBoundingClientRect();zoom(span()/old,(p.x+q.x)/2-b.x,(p.y+q.y)/2-b.y)}else{cam.x+=dx;cam.y+=dy;move()}};
+r.onpointercancel=r.onpointerup=e=>{pts.delete(e.pointerId);save()};r.addEventListener('click',e=>{if(drag&&!e.target.closest('.dock')&&e.detail){e.stopPropagation();drag=false}},true)}
+function flip(){
+if(st.mode==='graph'){st.mode='read';render();return}
+st.mode='graph';render();
+let card=document.querySelector('[data-v="'+st.read+'"]>.card');
+if(!card){let find=(ids,path)=>{for(let v of ids){if(v===st.read)return path;let hit=find(N[v].children,[...path,v]);if(hit)return hit}};
+st.path=find(D.roots,[])||[];render(true);card=document.querySelector('[data-v="'+st.read+'"]>.card')}
+if(card&&st.path.length){let a=card.getBoundingClientRect(),b=$('stage').getBoundingClientRect();cam.x+=b.x+b.width/2-a.x-a.width/2;cam.y+=b.y+b.height/2-a.y-a.height/2;move();save()}}
+function render(reset=false){if(reset)st.cam=null;let read=st.mode==='read',s=scope();app.innerHTML='<header>'+btn('‹ 本棚','home()')+'<b>'+B.title+'</b><span class="fill"></span>'+btn('履歴','historyView()')+btn('メモ','notes()')+btn('用語','glossary()')+'</header><div class="bar">'+btn('概要','side=!side;render(true)',side?'on':'')+btn(read?'グラフ':'読解','flip()','on')+(read?'':btn('全体','back(0)')+st.path.map((v,j)=>'›'+btn(label(v),'back('+(j+1)+')','crumb')).join(''))+'<span class="fill"></span>'+btn('AI批判 '+(st.crit?'ON':'OFF'),'st.crit=!st.crit;render()',st.crit?'on':'')+'</div><div class="main">'+(side?'<aside><div class="tag">書籍概要　／　短論</div><h2>'+B.title+'</h2><small>'+B.author+'　・　架空の作品</small><p>'+B.overview+'</p><hr><b>中心命題</b><p>'+B.thesis+'</p>'+btn('書籍メモ',detail(B.id),'pill')+'<hr><small>＋ 数字　その場で一段展開<br>集中　下位の論証だけを表示<br>詳細　原文とメモ<br>線上のラベル　接続理由<br>破線の枠　AIが補った前提<br>AND　すべての前提が必要<br>独立した矢印　個別の関係</small><hr><small>余白をドラッグして移動。ホイールまたはピンチで拡大・縮小。</small></aside>':'')+(read?reader():'<div class="stage" id="stage"><div class="plane" id="plane">'+grid(s,'root'+(st.path.length?'-'+st.path.join('-'):''))+'</div><div class="dock">'+btn('−','zoom(.8)')+btn('100%','zoom(1/cam.z)').replace('<button','<button id="pct"')+btn('＋','zoom(1.25)')+btn('全景','fit()')+'</div></div>')+'</div>';if(!read)graph();save()}
+window.onresize=()=>{if(active&&!pop.open)render(true)};home()
+</script></body></html>
