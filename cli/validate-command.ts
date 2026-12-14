@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { logicalCycles } from "./logical-cycles.ts";
+import { reviewSources } from "./source-review.ts";
 import { validateBook } from "./validate.ts";
 
-function run(path: string): number {
+function run(path: string, dir?: string): number {
   try {
     const input: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (validateBook(input)) {
@@ -10,6 +11,15 @@ function run(path: string): number {
         console.warn(`要確認：範囲 ${scope} で論理が循環しています。命題 ${nodes.join(", ")}、接続 ${edges.join(", ")}。`);
       }
       console.log("書籍JSONの形式と内部参照の検査に通りました。");
+      if (dir === undefined) {
+        console.log("原文との照合と段落の処置は未検査です。");
+        return 0;
+      }
+      const { processed, total, errors } = reviewSources(input, dir);
+      console.log(`処置済みの段落は ${processed}/${total} 件です。`);
+      for (const error of errors) console.error(error);
+      if (errors.length) return 1;
+      console.log("引用と位置が原文に一致しました。意味の網羅性と登録の可否は未判定です。");
       return 0;
     }
     for (const error of validateBook.errors ?? []) {
@@ -24,9 +34,9 @@ function run(path: string): number {
   return 1;
 }
 
-if (process.argv.length === 3) {
-  process.exitCode = run(process.argv[2]);
+if (process.argv.length === 3 || process.argv.length === 4) {
+  process.exitCode = run(process.argv[2], process.argv[3]);
 } else {
-  console.error("使い方: npm run validate -- 書籍.json");
+  console.error("使い方: npm run validate -- 書籍.json [作業ディレクトリ]");
   process.exitCode = 1;
 }
