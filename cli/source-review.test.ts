@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -61,4 +62,51 @@ test("指定先に原文がない場合は未検査として失敗する", t => 
   const result = validate(sample, dir);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /blocks.jsonl.*未検査/);
+});
+
+test("登録判定は検査を再実行し、承認後に変わったファイルを拒否する", t => {
+  const dir = mkdtempSync(join(tmpdir(), "approval-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "book.json");
+  const blocks = join(dir, "blocks.jsonl");
+  const coverage = join(dir, "coverage.jsonl");
+  const approval = join(dir, "approval.json");
+  const book: BookDocument = JSON.parse(readFileSync(sample, "utf8"));
+  writeFileSync(path, JSON.stringify(book));
+  writeFileSync(blocks, book.sources.map(({ quote, ...source }) =>
+    JSON.stringify({ ...source, raw: quote })).join("\n"));
+  writeFileSync(coverage, book.sources.map(({ block }) =>
+    JSON.stringify({ block, status: "採用", ids: ["a"] })).join("\n"));
+  const digest = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+  const review = { completed: true, mainArgumentsChecked: true };
+  function approve(findings: object[] = []) {
+    writeFileSync(approval, JSON.stringify({
+      hashes: { book: digest(path), blocks: digest(blocks), coverage: digest(coverage) },
+      sourceChecked: true, reviews: { codex: review, claude: review, antigravity: review },
+      findings,
+    }));
+  }
+  const check = () => validate(path, dir, "--review", approval);
+  assert.equal(check().status, 1);
+  approve([{ id: "rev01", severity: "major", state: "open", reason: "条件が欠落" }]);
+  const blocked = check();
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /rev01/);
+  approve();
+  const ok = check();
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /登録可/);
+  for (const file of [path, blocks, coverage]) {
+    const original = readFileSync(file);
+    writeFileSync(file, "\n", { flag: "a" });
+    const changed = check();
+    assert.equal(changed.status, 1, file);
+    assert.doesNotMatch(changed.stdout, /登録可/);
+    writeFileSync(file, original);
+  }
+  writeFileSync(coverage, "");
+  approve();
+  const incomplete = check();
+  assert.equal(incomplete.status, 1);
+  assert.match(incomplete.stderr, /処置/);
 });
