@@ -36,6 +36,9 @@ test("予約語、種類をまたぐID重複、到達不能、参照先の種類
     ["/sources/0/id", "a", /重複/],
     ["/roots/0", "k", /到達/],
     ["/nodes/0/refs/0", "a", /参照/],
+    ["/edges/0/refs/0", "missing", /参照/],
+    ["/terms/0/refs/0", "missing", /参照/],
+    ["/issues/0/refs/0", "missing", /参照/],
     ["/edges/0/scope", "missing", /参照/],
     ["/edges/0/parents/0", "missing", /参照/],
     ["/edges/0/target", "missing", /参照/],
@@ -53,4 +56,15 @@ test("予約語、種類をまたぐID重複、到達不能、参照先の種類
     assert.match(error?.message ?? "", reason, path);
     if (reason.source !== "到達") assert.equal(error?.instancePath, path);
   }
+});
+
+test("指定範囲の直下にない前提と結論をすべて示す", () => {
+  const book = JSON.parse(sample);
+  book.edges[1].parents[2] = "h";
+  book.edges[4].target = "k";
+  assert.equal(validateBook(book), false);
+  const errors = validateBook.errors ?? [];
+  assert.deepEqual(errors.map(e => e.instancePath), ["/edges/1/parents/2", "/edges/4/target"]);
+  assert.match(errors[0].message ?? "", /前提 h .*範囲 root/);
+  assert.match(errors[1].message ?? "", /結論 k .*範囲 b/);
 });
