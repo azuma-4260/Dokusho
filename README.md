@@ -42,12 +42,16 @@ Issue #2 では、一時ディレクトリに展開したソースで依存関�
 
 [Codex対応版のpstack](https://github.com/painhardcore/pstack/tree/af212355c0a8f21d2545f20042628f3911048a4f) の skills 全体を .agents/skills に収録しています。[MITライセンス](.agents/pstack-LICENSE)も同梱しています。更新時は参照する版とスキル一式を一緒に更新してください。
 
-## サンプルを検査する
+## 書籍JSONの形式を検査する
 
-uv が使える環境では、リポジトリの直下で次のコマンドを実行します。初回は依存パッケージを取得します。
+リポジトリの直下で `npm ci` を実行した後、検査するファイルを指定します。
 
 ```sh
-uv run --no-project --with jsonschema==4.25.1 python -c 'import json,jsonschema; s,d=[json.load(open(p,encoding="utf8")) for p in ("schemas/data-schema.json","examples/sample-book.json")]; v=jsonschema.Draft202012Validator; v.check_schema(s); v(s).validate(d)'
+npm run validate -- examples/sample-book.json
 ```
 
-終了コードが0なら、スキーマ自体とサンプルの形式は有効です。IDの参照先や原文との一致はこの検査の対象外です。
+形式が正しければ終了コードは0です。形式に問題があると、CLI は該当項目の位置（例 `/nodes/0/origin`）と原因を標準エラーに出し、終了コード1を返します。内部参照、原文との一致、登録の可否は別途確認します。
+
+Issue #3 では架空のサンプルが通ることを確認しました。`npm test` では、このサンプルから必須項目を削除し、未知の項目、不正な列挙値、空文字を加えた場合に、それぞれの問題を検出できることも確認します。
+
+書籍の形式を変更するときは `schemas/data-schema.json` を編集し、`npm run generate:book-type` で TypeScript の型を更新します。`npm run typecheck` は生成結果とリポジトリの型が一致することも確認します。
