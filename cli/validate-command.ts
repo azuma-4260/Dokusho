@@ -5,7 +5,7 @@ function run(path: string): number {
   try {
     const input: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (validateBook(input)) {
-      console.log("書籍JSONの形式検査に通りました。");
+      console.log("書籍JSONの形式と内部参照の検査に通りました。");
       return 0;
     }
     for (const error of validateBook.errors ?? []) {
