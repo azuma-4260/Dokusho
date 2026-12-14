@@ -39,6 +39,21 @@ export function* internalErrors(book: BookDocument) {
     }
   }
   yield* refinementErrors(book);
+
+  const scopes = new Map(book.nodes.map(node => [node.id, new Set(node.children)]));
+  scopes.set("root", new Set(book.roots));
+  for (const [i, edge] of book.edges.entries()) {
+    const members = scopes.get(edge.scope);
+    if (!members) continue;
+    for (const [j, parent] of edge.parents.entries()) {
+      if (ids.get(parent) === "nodes" && !members.has(parent)) {
+        yield { instancePath: `/edges/${i}/parents/${j}`, message: `前提 ${parent} は範囲 ${edge.scope} の直下にありません。` };
+      }
+    }
+    if (ids.get(edge.target) === "nodes" && !members.has(edge.target)) {
+      yield { instancePath: `/edges/${i}/target`, message: `結論 ${edge.target} は範囲 ${edge.scope} の直下にありません。` };
+    }
+  }
 }
 
 function* refinementErrors(book: BookDocument) {

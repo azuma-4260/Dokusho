@@ -1,10 +1,14 @@
 import { readFileSync } from "node:fs";
+import { logicalCycles } from "./logical-cycles.ts";
 import { validateBook } from "./validate.ts";
 
 function run(path: string): number {
   try {
     const input: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (validateBook(input)) {
+      for (const { scope, nodes, edges } of logicalCycles(input.edges)) {
+        console.warn(`要確認：範囲 ${scope} で論理が循環しています。命題 ${nodes.join(", ")}、接続 ${edges.join(", ")}。`);
+      }
       console.log("書籍JSONの形式と内部参照の検査に通りました。");
       return 0;
     }
