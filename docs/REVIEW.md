@@ -49,3 +49,36 @@ Codex進行役は入力版、候補JSON、段落台帳、対応する原文、�
 ## 5　回帰試験
 
 サンプルを複製して i の子に b を加えると拒否、b と c が i を共有する元の状態は受理。r2 の parents を独立矢印に置換した場合、形式だけでは通るが論証検査で指摘する。sg の引用の否定を反転すると原文照合で拒否。d の origin を explicit にすると帰属検査で拒否。各結果と未実施範囲を記録する。
+
+## 6　CLI で登録の可否を確かめる
+
+レビューの開始時に、対象の書籍、原文、段落台帳を固定し、次の順に SHA-256 を記録する。
+
+```sh
+shasum -a 256 work/book.json work/blocks.jsonl work/coverage.jsonl
+```
+
+統合担当は各担当の結果をまとめて `work/approval.json` に保存する。次の例では、3つのハッシュを上のコマンドで得た小文字の16進数に置き換える。原文を確認したら `sourceChecked`、各担当が割り当てられた検査を終えたら `completed`、主要論証を確認したら `mainArgumentsChecked` をそれぞれ `true` にする。
+
+```json
+{
+  "hashes": { "book": "書籍のハッシュ", "blocks": "原文のハッシュ", "coverage": "段落台帳のハッシュ" },
+  "sourceChecked": true,
+  "reviews": {
+    "codex": { "completed": true, "mainArgumentsChecked": true },
+    "claude": { "completed": true, "mainArgumentsChecked": true },
+    "antigravity": { "completed": true, "mainArgumentsChecked": true }
+  },
+  "findings": [
+    { "id": "rev01", "severity": "major", "state": "resolved", "reason": "欠けていた条件を戻し、別の担当が再確認した" }
+  ]
+}
+```
+
+`findings` には全指摘を記録し、指摘がなければ空配列にする。各指摘には処置の理由が必要。未解決（`open`）のまま残せるのは `minor` だけ。CLI は統合担当の記録を使うため、レビューの独立性や指摘の転記漏れは担当者が確認する。
+
+```sh
+npm run validate -- work/book.json work --review work/approval.json
+```
+
+CLI は機械検査を再実行し、全条件を満たすと「登録可」と表示して終了コード0を返す。問題があれば理由を表示して1を返す。対象ファイルを変更したら再検査し、承認記録を更新する。`--review` を省くと登録の可否は判定しない。どちらの場合も DB には書き込まない。

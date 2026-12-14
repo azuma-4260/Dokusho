@@ -1,12 +1,18 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BookDocument } from "./book.d.ts";
 import { reviewCoverage } from "./coverage.ts";
 import type { Block } from "./structure.ts";
 
+export function sha256(bytes: Buffer) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
 function readRows(path: string) {
   if (!existsSync(path)) throw Error(`${path} がないため、原文と処置は未検査です`);
-  return readFileSync(path, "utf8").split(/\r?\n/).flatMap((line, index) => {
+  const bytes = readFileSync(path);
+  const rows = bytes.toString("utf8").split(/\r?\n/).flatMap((line, index) => {
     if (!line.trim()) return [];
     try {
       const row = JSON.parse(line);
@@ -16,6 +22,7 @@ function readRows(path: string) {
     }
     throw Error(`${path} の ${index + 1} 行目に段落IDがありません`);
   });
+  return { rows, hash: sha256(bytes) };
 }
 
 export function reviewSources(book: BookDocument, dir: string) {
@@ -23,7 +30,7 @@ export function reviewSources(book: BookDocument, dir: string) {
   if (existsSync(manifest) && JSON.parse(readFileSync(manifest, "utf8")).complete !== true) {
     throw Error("構造化が完了していないため、原文は未検査です");
   }
-  const blocks: Block[] = readRows(join(dir, "blocks.jsonl"));
+  const { rows: blocks, hash: blocksHash } = readRows(join(dir, "blocks.jsonl"));
   if (!blocks.length) throw Error("段落がないため、原文は未検査です");
   const index = new Map<string, Block>();
   for (const row of blocks) {
@@ -32,7 +39,8 @@ export function reviewSources(book: BookDocument, dir: string) {
     index.set(row.block, row);
   }
 
-  const { processed, errors } = reviewCoverage(blocks, readRows(join(dir, "coverage.jsonl")));
+  const coverage = readRows(join(dir, "coverage.jsonl"));
+  const { processed, errors } = reviewCoverage(blocks, coverage.rows);
   for (const source of book.sources) {
     const label = `出典 ${source.id}（${source.block}）`;
     const row = index.get(source.block);
@@ -45,5 +53,5 @@ export function reviewSources(book: BookDocument, dir: string) {
     if (source.section !== row.section) errors.push(`${label} の節が一致しません`);
     if (source.page !== row.page) errors.push(`${label} のページが一致しません`);
   }
-  return { processed, total: blocks.length, errors };
+  return { processed, total: blocks.length, errors, hashes: { blocks: blocksHash, coverage: coverage.hash } };
 }
