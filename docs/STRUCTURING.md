@@ -7,6 +7,49 @@ v1.0 ・ PC上のCodexを進行役とする。作業開始時に本書、[REVIEW
 
 作業ディレクトリを work/書籍ID/版/ とし、原本を変更しない。下記の中間物はローカル専用。最終成果はスキーマ準拠の book.json とレビュー記録。入力ハッシュ、前段成果物ハッシュ、担当、実行日時、未解決事項を manifest.json に工程別に記す。中断時は一致する完了工程を再利用し、変更箇所と依存する統合・検査だけ再実行する。
 
+### ローカルで中断した作業を再開する
+
+[structure](../cli/structure.ts) に、書籍と版ごとに分けた作業先、章の配列、担当者名、章から命題を抽出する関数、統合作業の一覧を渡す。抽出と統合の内容は担当者が用意する。同じ作業先には一度に一つのプロセスだけが書き込む。
+
+次の例は架空の二章から各一文をそのまま採用し、章内の命題IDと全体のIDを対応付ける。リポジトリ直下で実行する。
+
+```sh
+node --input-type=module <<'JS'
+import { structure } from "./cli/structure.ts";
+
+const chapters = [
+  { id: "c01", title: "種", parts: [{ page: "3", text: "青い種は寒さに強い。\n\n" }] },
+  { id: "c02", title: "畑", parts: [{ text: "北の畑に青い種をまいた。" }] },
+];
+structure("work/demo/v1", chapters, "試作担当", (id, blocks) => {
+  console.log("抽出", id);
+  return {
+    claims: [{ id: "a", text: blocks[0].clean }],
+    relations: [], terms: [], unresolved: [],
+    coverage: [{ block: blocks[0].block, status: "採用", ids: ["a"] }],
+  };
+}, [{
+  id: "index", chapters: ["c01", "c02"],
+  run(inputs) {
+    console.log("統合", "index");
+    const result = inputs.flatMap(({ id, extraction }) =>
+      extraction.claims.map(claim => ({
+        chapter: id, local: claim.id, global: id + "-" + claim.id,
+      })));
+    return { result, unresolved: [] };
+  },
+}]);
+JS
+```
+
+節やページが変わる位置で `parts` を分ける。各部分の中では空行で段落を区切る。`raw.txt` は各部分の `text` を順に連結するため、境界の改行も入力に含める。
+
+中断したら同じ作業先を指定して再実行する。統合作業の `chapters` には参照する章をすべて指定する。原文以外の資料や処理手順を変えたときは、該当する章や統合作業の `revision` に新しい文字列を指定する。
+
+再開時は、入力と前段の結果が前回と同じで、保存したファイルの内容も一致する工程を省く。`manifest.json` の `complete` が `false` の間は前回の結果が混在しうる。処理が終わったら、`complete` が `true` になったことを確認し、`stages` に載っているファイルだけを使う。ここでの完了は指定した工程の保存までを指す。原文との照合や登録の可否は別に確認する。
+
+Issue #6 では `node --test cli/structure.test.ts` で架空の二章を検証した。二章目で中断して再開すると、一章目の抽出結果を再利用した。その後、二章目だけを書き換えると、二章目の抽出と両章を使う統合だけをやり直し、一章目だけを使う統合は再利用した。
+
 ### 1　正規化
 
 raw.txt に抽出した文字列を保存する。章→節→段落で分割して blocks.jsonl に一行一段落で出す。ページをまたぐ段落は位置が取れる単位で分ける。例は架空の本文。
