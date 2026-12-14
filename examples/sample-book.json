@@ -1,0 +1,542 @@
+{
+  "format": "1.0",
+  "book": {
+    "id": "choice",
+    "version": 1,
+    "title": "選び直す自由",
+    "author": "水野 透",
+    "edition": "試作短論・初版",
+    "categories": [
+      "哲学",
+      "倫理"
+    ],
+    "overview": "昨日の約束を守ることと、今日の判断を変えること。二つが衝突するとき、私たちは誰に何を説明するのか。",
+    "thesis": "他者が頼りにした約束を変えるとき、自由には、相手が選び直せる条件を取り戻す責任が伴う。",
+    "cover": null,
+    "fictional": true
+  },
+  "roots": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g"
+  ],
+  "nodes": [
+    {
+      "id": "a",
+      "title": "選択の自由",
+      "text": "自由には、一度決めたことを考え直す余地がある。",
+      "origin": "paraphrase",
+      "refs": [
+        "sa"
+      ],
+      "children": []
+    },
+    {
+      "id": "b",
+      "title": "約束の働き",
+      "text": "約束を受けた人は、それを前提に予定を組む。",
+      "origin": "paraphrase",
+      "refs": [
+        "sb"
+      ],
+      "children": [
+        "h",
+        "i",
+        "j"
+      ]
+    },
+    {
+      "id": "h",
+      "title": "迎えの約束",
+      "text": "友人は駅まで迎えに来ると約束した。",
+      "origin": "paraphrase",
+      "refs": [
+        "sh"
+      ],
+      "children": []
+    },
+    {
+      "id": "i",
+      "title": "消えた代案",
+      "text": "私は宿の予約を取り消した。",
+      "origin": "paraphrase",
+      "refs": [
+        "si"
+      ],
+      "children": [
+        "k",
+        "l"
+      ]
+    },
+    {
+      "id": "k",
+      "title": "取り消しの期限",
+      "text": "宿の無料取消は正午までだった。",
+      "origin": "paraphrase",
+      "refs": [
+        "sk"
+      ],
+      "children": []
+    },
+    {
+      "id": "l",
+      "title": "正午の判断",
+      "text": "私は正午前に部屋を手放した。",
+      "origin": "paraphrase",
+      "refs": [
+        "sl"
+      ],
+      "children": []
+    },
+    {
+      "id": "j",
+      "title": "予定の依存",
+      "text": "迎えが来なければ、私は泊まる場所も失う。",
+      "origin": "paraphrase",
+      "refs": [
+        "sj"
+      ],
+      "children": []
+    },
+    {
+      "id": "c",
+      "title": "変更の代償",
+      "text": "直前の撤回は、相手が選べたはずの道を閉ざしうる。",
+      "origin": "paraphrase",
+      "refs": [
+        "sc"
+      ],
+      "children": [
+        "i",
+        "m"
+      ]
+    },
+    {
+      "id": "m",
+      "title": "満室の駅前",
+      "text": "到着した時には宿が満室だった。",
+      "origin": "paraphrase",
+      "refs": [
+        "sm"
+      ],
+      "children": []
+    },
+    {
+      "id": "d",
+      "title": "対等な自由",
+      "text": "自分の選び直しと相手の選び直しを対等に扱うべきだ。",
+      "origin": "implicit",
+      "refs": [
+        "sa",
+        "sc",
+        "se"
+      ],
+      "children": []
+    },
+    {
+      "id": "e",
+      "title": "応答の責任",
+      "text": "他者が頼りにした約束を変えるとき、自由には、相手が選び直せる条件を取り戻す責任が伴う。",
+      "origin": "explicit",
+      "refs": [
+        "se"
+      ],
+      "children": [
+        "o",
+        "p",
+        "q"
+      ]
+    },
+    {
+      "id": "o",
+      "title": "知らせる",
+      "text": "変更の可能性を早めに伝える。",
+      "origin": "paraphrase",
+      "refs": [
+        "so"
+      ],
+      "children": []
+    },
+    {
+      "id": "p",
+      "title": "代案を探す",
+      "text": "失われた選択肢に代わる手段を探す。",
+      "origin": "paraphrase",
+      "refs": [
+        "sp"
+      ],
+      "children": []
+    },
+    {
+      "id": "q",
+      "title": "相手に委ねる",
+      "text": "どの代案を選ぶかは相手が決める。",
+      "origin": "paraphrase",
+      "refs": [
+        "sq"
+      ],
+      "children": []
+    },
+    {
+      "id": "f",
+      "title": "約束の限界",
+      "text": "緊急時には、相手への事前の説明が難しい。",
+      "origin": "paraphrase",
+      "refs": [
+        "sf"
+      ],
+      "children": []
+    },
+    {
+      "id": "g",
+      "title": "事後の応答",
+      "text": "事前に伝えられなくても、後から事情を説明できる。",
+      "origin": "paraphrase",
+      "refs": [
+        "sg"
+      ],
+      "children": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "r1",
+      "scope": "root",
+      "parents": [
+        "b"
+      ],
+      "target": "c",
+      "kind": "因果",
+      "reason": "約束を頼りに代案を手放していたため、撤回が実際に選択肢を減らした。",
+      "origin": "synthesis",
+      "refs": [
+        "sb",
+        "sc"
+      ]
+    },
+    {
+      "id": "r2",
+      "scope": "root",
+      "parents": [
+        "a",
+        "c",
+        "d"
+      ],
+      "target": "e",
+      "kind": "帰結",
+      "reason": "自分が予定を変える自由、相手の選択肢への影響、双方を対等に扱う原則がそろって、相手に余地を返す義務を説明できる。",
+      "origin": "implicit",
+      "refs": [
+        "sa",
+        "sc",
+        "se"
+      ]
+    },
+    {
+      "id": "r3",
+      "scope": "root",
+      "parents": [
+        "f"
+      ],
+      "target": "e",
+      "kind": "限定",
+      "reason": "救助が優先されるとき、事前の連絡まで常に要求できるわけではない。",
+      "origin": "synthesis",
+      "refs": [
+        "se",
+        "sf"
+      ]
+    },
+    {
+      "id": "r4",
+      "scope": "root",
+      "parents": [
+        "g"
+      ],
+      "target": "e",
+      "kind": "具体化",
+      "reason": "後日の説明は、連絡ができなかった場合に残る応答の一例である。",
+      "origin": "synthesis",
+      "refs": [
+        "se",
+        "sg"
+      ]
+    },
+    {
+      "id": "r5",
+      "scope": "b",
+      "parents": [
+        "h"
+      ],
+      "target": "i",
+      "kind": "因果",
+      "reason": "迎えが確保されたと考えたため、宿の費用を避けた。",
+      "origin": "synthesis",
+      "refs": [
+        "sh",
+        "si"
+      ]
+    },
+    {
+      "id": "r6",
+      "scope": "b",
+      "parents": [
+        "i"
+      ],
+      "target": "j",
+      "kind": "帰結",
+      "reason": "宿を手放すことで、帰路の確保は友人に依存した。",
+      "origin": "synthesis",
+      "refs": [
+        "si",
+        "sj"
+      ]
+    },
+    {
+      "id": "r7",
+      "scope": "i",
+      "parents": [
+        "k"
+      ],
+      "target": "l",
+      "kind": "因果",
+      "reason": "取消料の発生が決断を早めた。",
+      "origin": "synthesis",
+      "refs": [
+        "sk",
+        "sl"
+      ]
+    },
+    {
+      "id": "r8",
+      "scope": "c",
+      "parents": [
+        "i"
+      ],
+      "target": "m",
+      "kind": "対比",
+      "reason": "昼には空いていた部屋が夜には埋まった。取消自体が満室の原因とは限らない。",
+      "origin": "synthesis",
+      "refs": [
+        "si",
+        "sm"
+      ]
+    },
+    {
+      "id": "r9",
+      "scope": "e",
+      "parents": [
+        "o"
+      ],
+      "target": "q",
+      "kind": "手段",
+      "reason": "早い連絡は、相手自身が判断する時間を残す。",
+      "origin": "synthesis",
+      "refs": [
+        "so",
+        "sq"
+      ]
+    },
+    {
+      "id": "r10",
+      "scope": "e",
+      "parents": [
+        "p"
+      ],
+      "target": "q",
+      "kind": "手段",
+      "reason": "別案の提示によっても、相手は自分で選べる。",
+      "origin": "synthesis",
+      "refs": [
+        "sp",
+        "sq"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "id": "sa",
+      "chapter": "一　約束",
+      "section": "選択の自由",
+      "page": "1",
+      "block": "p1.01",
+      "quote": "昨日の私に今日の私が何も言えないなら、選ぶ自由は一度しか働かない。"
+    },
+    {
+      "id": "sb",
+      "chapter": "一　約束",
+      "section": "約束の働き",
+      "page": "2",
+      "block": "p2.01",
+      "quote": "約束とは、相手にこちらの明日を一部、あてにしてよいと告げることである。"
+    },
+    {
+      "id": "sh",
+      "chapter": "一　約束",
+      "section": "迎えの約束",
+      "page": "3",
+      "block": "p3.01",
+      "quote": "最終列車で着く私に、友は車で迎えに行くと言った。"
+    },
+    {
+      "id": "si",
+      "chapter": "一　約束",
+      "section": "消えた代案",
+      "page": "4",
+      "block": "p4.01",
+      "quote": "私はその言葉を頼みに、駅前の宿を断った。"
+    },
+    {
+      "id": "sk",
+      "chapter": "一　約束",
+      "section": "取り消しの期限",
+      "page": "5",
+      "block": "p5.01",
+      "quote": "昼を過ぎれば、泊まらずとも一泊分を払う。"
+    },
+    {
+      "id": "sl",
+      "chapter": "二　余地",
+      "section": "正午の判断",
+      "page": "6",
+      "block": "p6.01",
+      "quote": "迎えがあるのに二重の支度は要らない。十一時に部屋を手放した。"
+    },
+    {
+      "id": "sj",
+      "chapter": "二　余地",
+      "section": "予定の依存",
+      "page": "7",
+      "block": "p7.01",
+      "quote": "迎えが消えても、手放した部屋が戻るわけではない。"
+    },
+    {
+      "id": "sc",
+      "chapter": "二　余地",
+      "section": "変更の代償",
+      "page": "8",
+      "block": "p8.01",
+      "quote": "駅に着いてから断られても、もう宿を選び直せなかった。"
+    },
+    {
+      "id": "sm",
+      "chapter": "二　余地",
+      "section": "満室の駅前",
+      "page": "9",
+      "block": "p9.01",
+      "quote": "列車を降りて見上げると、宿の窓は一つ残らず明るく、満室の札があった。"
+    },
+    {
+      "id": "se",
+      "chapter": "二　余地",
+      "section": "応答の責任",
+      "page": "10",
+      "block": "p10.01",
+      "quote": "他者が頼りにした約束を変えるとき、自由には、相手が選び直せる条件を取り戻す責任が伴う。"
+    },
+    {
+      "id": "so",
+      "chapter": "三　応答",
+      "section": "知らせる",
+      "page": "11",
+      "block": "p11.01",
+      "quote": "迷っている段階で知らせれば、相手はまだ宿を残せる。"
+    },
+    {
+      "id": "sp",
+      "chapter": "三　応答",
+      "section": "代案を探す",
+      "page": "12",
+      "block": "p12.01",
+      "quote": "もう遅ければ、別の宿や車を私も探そう。"
+    },
+    {
+      "id": "sq",
+      "chapter": "三　応答",
+      "section": "相手に委ねる",
+      "page": "13",
+      "block": "p13.01",
+      "quote": "代わりを探すことと、代わりを勝手に決めてしまうことを混同してはならない。"
+    },
+    {
+      "id": "sf",
+      "chapter": "三　応答",
+      "section": "約束の限界",
+      "page": "14",
+      "block": "p14.01",
+      "quote": "急病の人を前に、電話を先にせよとは言えない。"
+    },
+    {
+      "id": "sg",
+      "chapter": "三　応答",
+      "section": "事後の応答",
+      "page": "15",
+      "block": "p15.01",
+      "quote": "それでも翌朝、自分がなぜ来なかったのかを語ることはできる。"
+    }
+  ],
+  "terms": [
+    {
+      "id": "freedom",
+      "name": "自由",
+      "definition": "一度した選択を見直す余地。約束の場面では相手の余地も問われる。",
+      "stages": [
+        "a",
+        "c",
+        "e"
+      ],
+      "refs": [
+        "sa",
+        "sc",
+        "se"
+      ]
+    },
+    {
+      "id": "promise",
+      "name": "約束",
+      "definition": "自分の将来の行動を、相手の計画の前提として差し出すこと。",
+      "stages": [
+        "b",
+        "i",
+        "c"
+      ],
+      "refs": [
+        "sb",
+        "si",
+        "sc"
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "id": "u1",
+      "targets": [
+        "r2",
+        "e"
+      ],
+      "kind": "批判",
+      "text": "対等さだけから、どこまで代案探しを負担すべきかは決まらない。費用が極端に高ければどうか。",
+      "refs": [
+        "se",
+        "sp"
+      ]
+    },
+    {
+      "id": "u2",
+      "targets": [
+        "e",
+        "g"
+      ],
+      "kind": "緊張",
+      "text": "後日の説明だけで、既に失われた選択の余地を返せるかは未解決。",
+      "refs": [
+        "se",
+        "sg"
+      ]
+    }
+  ]
+}
