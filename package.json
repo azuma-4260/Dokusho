@@ -1,0 +1,14 @@
+{
+  "name": "dokusho",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "typecheck": "tsc -p cli && tsc -p web",
+    "test": "node --test \"cli/**/*.test.ts\" \"web/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "24.1.0",
+    "typescript": "5.9.3"
+  }
+}
