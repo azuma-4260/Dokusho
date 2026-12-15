@@ -1,3 +1,4 @@
+import { reader } from "./reader.ts";
 import { inferences } from "./inferences.ts";
 import { loadShelf } from "./shelf.ts";
 import { loadEdition } from "./edition.ts";
@@ -70,6 +71,8 @@ async function openBook(book: Book) {
       overview,
       element("h3", "中心命題"),
       element("p", edition.book.thesis),
+      element("h3", "命題の展開"),
+      reader(edition, origins),
       element("h3", "論証"),
       element("p", "AND は、複数の前提を一緒に使うことを示します。矢印を選ぶと接続理由と出典が開きます。"),
       ...inferences(edition).map(inferenceView),
