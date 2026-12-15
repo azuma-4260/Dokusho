@@ -92,8 +92,20 @@ CREATE TABLE notes (
   target_id text,
   CHECK (target_kind = 'book' OR target_id IS NOT NULL),
   PRIMARY KEY (owner_id, note_id),
+  UNIQUE (owner_id, book_id, note_id),
   FOREIGN KEY (owner_id, book_id) REFERENCES books (owner_id, book_id),
   FOREIGN KEY (book_id, version) REFERENCES editions (book_id, version)
+);
+
+CREATE TABLE note_migrations (
+  owner_id text,
+  book_id text,
+  to_version integer,
+  note_id text,
+  status text NOT NULL CHECK (status IN ('inherited', 'oldOnly', 'pending')),
+  PRIMARY KEY (owner_id, book_id, to_version, note_id),
+  FOREIGN KEY (owner_id, book_id, note_id) REFERENCES notes (owner_id, book_id, note_id),
+  FOREIGN KEY (book_id, to_version) REFERENCES editions (book_id, version)
 );
 
 CREATE TABLE note_revisions (

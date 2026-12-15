@@ -1,5 +1,5 @@
 import { openPosition } from "./position.ts";
-import { memo } from "./memo.ts";
+import { memo, showPending } from "./memo.ts";
 import { element, origins, markOrigin, evidence, excerpts, type Evidence } from "./evidence.ts";
 import { reader } from "./reader.ts";
 import { inferences } from "./inferences.ts";
@@ -59,6 +59,9 @@ async function openBook(selected: Book, node?: string) {
     }
     const sync = await openPosition(book.id, book.version, innerWidth).catch(() => undefined);
     const overview = document.createElement("details");
+    const pending = document.createElement("details");
+    pending.hidden = true;
+    void showPending(book, pending);
     const wide = matchMedia("(min-width: 42rem)").matches;
     overview.open = wide && !sync?.saved;
     overview.append(element("summary", "概要"), element("p", edition.book.overview));
@@ -74,6 +77,7 @@ async function openBook(selected: Book, node?: string) {
       element("p", book.author + " ／ " + book.edition),
       overview,
       memo(book, "book", "書籍のメモ"),
+      pending,
       reader(edition, details, wide, node, sync),
       label,
       element("p", "破線は、AIが補った暗黙の前提やAI独自の解釈を示します。"),

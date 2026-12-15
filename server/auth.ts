@@ -102,7 +102,8 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
     const memo = /^\/api\/memos\/([a-z][a-z0-9_-]{0,63})\/([1-9]\d{0,9})\/(book|node|edge|term)(?:\/([a-z][a-z0-9_-]{0,63}))?$/.exec(url.pathname);
     const isMemo = memo && ['GET','POST'].includes(request.method);
     const position = /^(?:GET|POST) \/api\/positions\/([a-z][a-z0-9_-]{0,63})\/([1-9]\d{0,9})$/.exec(route);
-    if (!position && !isMemo && !book && route !== 'GET /api/shelf' && !['GET /auth/devices', 'GET /api/session', 'POST /api/logout', 'POST /api/revoke'].includes(route)) return reply(404);
+    const pending = /^GET \/api\/pending\/([a-z][a-z0-9_-]{0,63})\/([1-9]\d{0,9})$/.exec(route);
+    if (!pending && !position && !isMemo && !book && route !== 'GET /api/shelf' && !['GET /auth/devices', 'GET /api/session', 'POST /api/logout', 'POST /api/revoke'].includes(route)) return reply(404);
     const value = cookie(request, sessionName);
     if (!value) return reply(401);
     const form = request.headers.get('content-type') === 'application/x-www-form-urlencoded';
@@ -133,7 +134,9 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
       [hash(value), hash(next)])).rows;
     if (!session) return reply(401);
     let response: Response;
-    if (position) {
+    if (pending) {
+      response = await pendingMemos(db, session.owner_id, pending);
+    } else if (position) {
       response = await positions(db, session, position, request);
     } else if (isMemo) {
       response = await memos(db, session.owner_id, memo, request);
@@ -183,6 +186,19 @@ async function library(db: Database, owner: string, book: RegExpExecArray | null
     FROM books JOIN editions e USING (book_id)
     WHERE owner_id=$1 AND book_id=$2 AND version=$3`, [owner, id, version])).rows;
   return edition ? json(edition) : reply(404);
+}
+
+async function pendingMemos(db: Database, owner: string, [, book, version]: RegExpExecArray) {
+  if (Number(version) > 2147483647) return reply(404);
+  const key = [owner, book, version];
+  const edition = await db.query(`SELECT 1 FROM books JOIN editions USING (book_id)
+    WHERE owner_id=$1 AND book_id=$2 AND version=$3`, key);
+  if (!edition.rows.length) return reply(404);
+  const {rows} = await db.query(`SELECT n.version, n.target_kind AS kind, n.target_id AS target
+    FROM note_migrations m JOIN notes n USING (owner_id, book_id, note_id)
+    WHERE owner_id=$1 AND book_id=$2 AND m.to_version=$3 AND m.status='pending'
+    ORDER BY n.version DESC, n.target_kind, n.target_id`, key);
+  return reply(200, {'Content-Type':'application/json'}, JSON.stringify(rows));
 }
 
 async function memos(db: Database, owner: string, match: RegExpExecArray, request: Request) {
