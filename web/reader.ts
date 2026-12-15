@@ -1,3 +1,4 @@
+import { memo } from "./memo.ts";
 import { reading } from "./reading.ts";
 import { element, markOrigin, origins, type Evidence } from "./evidence.ts";
 import type { BookDocument } from "../cli/book.d.ts";
@@ -11,7 +12,7 @@ function button(label: string, action: () => void) {
   return control;
 }
 
-export function reader(doc: BookDocument, details: Evidence, wide: boolean) {
+export function reader(doc: BookDocument, details: Evidence, wide: boolean, initial?: string) {
   const section = document.createElement("section");
   section.className = "reader";
   const trail = document.createElement("nav");
@@ -38,7 +39,7 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean) {
       link.append(element("small", origins[node.origin]));
       entry.append(link);
     }
-    entry.append(details.cite(term.refs));
+    entry.append(details.cite(term.refs), memo(doc.book, `term/${term.id}`, "用語のメモ"));
     glossary.append(entry);
   }
   const graph = document.createElement("div");
@@ -52,7 +53,7 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean) {
 
   type Position = { id: string; via?: string };
   const visits: Position[] = [];
-  let position: Position = { id: doc.roots[0] };
+  let position: Position = { id: initial ?? doc.roots[0] };
   const back = button("戻る", () => {
     position = visits.pop()!;
     display(true);
@@ -204,6 +205,6 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean) {
     render();
   });
   show();
-  display(!wide, false);
+  display(!!initial || !wide, false);
   return section;
 }
