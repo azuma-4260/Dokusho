@@ -55,3 +55,7 @@ npm run validate -- examples/sample-book.json
 Issue #3 では架空のサンプルが通ることを確認しました。`npm test` では、このサンプルから必須項目を削除し、未知の項目、不正な列挙値、空文字を加えた場合に、それぞれの問題を検出できることも確認します。
 
 書籍の形式を変更するときは `schemas/data-schema.json` を編集し、`npm run generate:book-type` で TypeScript の型を更新します。`npm run typecheck` は生成結果とリポジトリの型が一致することも確認します。
+
+## 登録前の容量確認と復元試験
+
+登録用の環境変数と、原本・DBを別々に保管する手順は[容量確認とバックアップ](docs/BACKUP.md)を参照してください。
