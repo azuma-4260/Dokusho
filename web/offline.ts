@@ -2,6 +2,7 @@ import type { PositionStore } from "./position.ts";
 
 type Access = {id: string; offlineUntil: number};
 const accessKey = "dokusho-access";
+const clearing = "dokusho-clearing";
 const pending = "dokusho-logout";
 let database: IDBDatabase | undefined;
 export let storage: PositionStore | undefined;
@@ -36,10 +37,29 @@ function run<T>(db: IDBDatabase, mode: IDBTransactionMode, action: (s: IDBObject
   });
 }
 
+let expiryTimer: number | undefined;
+
 async function clear() {
+  clearTimeout(expiryTimer);
   storage = undefined;
+  localStorage.setItem(clearing, "1");
   localStorage.removeItem(accessKey);
   await run(await connect(), "readwrite", s => s.clear());
+  localStorage.removeItem(clearing);
+}
+
+async function expire() {
+  document.body.replaceChildren("閲覧期限が切れました。接続してページを再読み込みしてください。");
+  await clear();
+  return false;
+}
+
+function watchExpiry() {
+  clearTimeout(expiryTimer);
+  if (!storage) return;
+  const remaining = (access()?.offlineUntil ?? 0) - Date.now();
+  if (remaining > 0) expiryTimer = window.setTimeout(watchExpiry, remaining);
+  else void expire().catch(() => {});
 }
 
 export async function logout() {
@@ -50,7 +70,7 @@ export async function logout() {
   if (session.ok) {
     const {csrf} = await session.json();
     const result = await fetch("/api/logout", {method: "POST", headers: {"x-csrf-token": csrf}});
-    if (!result.ok) throw Error();
+    if (!result.ok && result.status !== 401) throw Error();
   } else if (session.status !== 401) throw Error();
   localStorage.removeItem(pending);
   document.body.replaceChildren("ログアウトしました。");
@@ -70,11 +90,19 @@ export const request: typeof fetch = async (url, options) => {
   }
   if (storage && url === "/api/session" && response.ok) {
     const session = await response.clone().json();
+    if (!storage || localStorage.getItem(pending)) throw Error("ログアウトしました");
     if (!session.remember || session.id !== access()?.id) {
       await clear();
       location.reload();
       throw Error("ログインが変わりました");
     }
+    const {id, offlineUntil} = session;
+    if (!(offlineUntil > Date.now())) {
+      await expire();
+      throw Error("閲覧期限が切れました");
+    }
+    localStorage.setItem(accessKey, JSON.stringify({id, offlineUntil}));
+    watchExpiry();
   }
   return response;
 };
@@ -84,24 +112,28 @@ export async function prepare() {
     await logout();
     return false;
   }
+  if (localStorage.getItem(clearing)) await clear();
   const previous = access();
   let current: Access;
   try {
     const response = await request("/api/session");
     if (!response.ok) throw Error();
     const {id, remember, offlineUntil} = await response.json();
-    if (previous && (previous.id !== id || !remember || !(offlineUntil > Date.now()))) await clear();
-    if (!remember || !id || !(offlineUntil > Date.now())) return true;
+    if (remember && !(offlineUntil > Date.now())) return expire();
+    if (previous && (previous.id !== id || !remember)) await clear();
+    if (!remember || !id) return true;
     current = {id, offlineUntil};
   } catch (error) {
-    if (!(error instanceof Offline) || !previous || !(previous.offlineUntil > Date.now())) throw error;
+    if (!(error instanceof Offline) || !previous) throw error;
+    if (!(previous.offlineUntil > Date.now())) return expire();
     current = previous;
   }
   let db: IDBDatabase;
   try {
     db = await connect();
     if (!previous && !access()) await run(db, "readwrite", s => s.clear());
-    if (localStorage.getItem(pending)) return false;
+    if (localStorage.getItem(pending) || localStorage.getItem(clearing)) return false;
+    if (previous?.id === current.id && access()?.id !== current.id) return false;
     localStorage.setItem(accessKey, JSON.stringify(current));
   } catch {
     return true;
@@ -116,10 +148,13 @@ export async function prepare() {
     async put(key, value) { await run(checked(), "readwrite", s => s.put(value, key)); },
     async keys() { return (await run(checked(), "readonly", s => s.getAllKeys())).map(String); },
   };
-  return true;
+  watchExpiry();
+  return !!storage;
 }
 
 export function monitor(reconnect: () => Promise<void>) {
+  window.addEventListener("pageshow", watchExpiry);
+  document.addEventListener("visibilitychange", watchExpiry);
   window.addEventListener("storage", event => {
     if (!event.key || (event.key === accessKey && !event.newValue) || event.key === pending) location.reload();
   });
