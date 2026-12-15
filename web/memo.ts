@@ -1,3 +1,4 @@
+import { Offline, request, storage } from "./offline.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 
 type Book = BookDocument["book"];
@@ -21,7 +22,7 @@ type Pending = {version: number} & (
 
 export async function showPending(book: Book, panel: HTMLDetailsElement) {
   try {
-    const response = await fetch(`/api/pending/${book.id}/${book.version}`);
+    const response = await request(`/api/pending/${book.id}/${book.version}`);
     if (!response.ok) throw Error();
     const pending: Pending[] = await response.json();
     if (!pending.length) return;
@@ -79,9 +80,24 @@ async function edit(book: Book, target: Target, label: string) {
   let update = crypto.randomUUID();
   let dirty = false;
   dialog.oncancel = event => {
-    if (dirty && (save.disabled || !confirm("未同期の変更を破棄しますか？"))) event.preventDefault();
+    if (dirty && (variants.inert || !confirm("未同期の変更を破棄しますか？"))) event.preventDefault();
   };
-  dialog.onclose = () => dialog.remove();
+  function disconnect() {
+    input.readOnly = save.disabled = true;
+    status.textContent = dirty ? "未同期です。接続後に保存できます。" : "オフライン・読み取り専用";
+  }
+  function reconnect() {
+    if (!dirty || variants.inert) return;
+    input.readOnly = save.disabled = false;
+    status.textContent = "未同期";
+  }
+  window.addEventListener("online", reconnect);
+  window.addEventListener("offline", disconnect);
+  dialog.onclose = () => {
+    window.removeEventListener("online", reconnect);
+    window.removeEventListener("offline", disconnect);
+    dialog.remove();
+  };
 
   function preview() {
     links.replaceChildren();
@@ -115,6 +131,10 @@ async function edit(book: Book, target: Target, label: string) {
     }
     status.textContent = "同期済み";
     preview();
+    if (input.readOnly || !navigator.onLine) disconnect();
+    else void storage?.put(path, drafts).catch(() => {
+      status.textContent = "同期済み。端末には保存できませんでした。";
+    });
   }
 
   input.oninput = () => {
@@ -129,10 +149,10 @@ async function edit(book: Book, target: Target, label: string) {
     save.disabled = input.disabled = variants.inert = true;
     status.textContent = "未同期（送信中）";
     try {
-      const session = await fetch("/api/session");
+      const session = await request("/api/session");
       if (!session.ok) throw new Error();
       const {csrf} = await session.json();
-      const response = await fetch(path, {
+      const response = await request(path, {
         method: "POST",
         headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
         body: JSON.stringify({body: input.value, base: current?.revision ?? null, update}),
@@ -143,6 +163,7 @@ async function edit(book: Book, target: Target, label: string) {
     } catch {
       status.textContent = "未同期。保存を確認できませんでした。もう一度保存してください。";
       input.disabled = save.disabled = false;
+      if (input.readOnly || !navigator.onLine) disconnect();
     } finally {
       variants.inert = false;
     }
@@ -150,10 +171,17 @@ async function edit(book: Book, target: Target, label: string) {
 
   input.disabled = save.disabled = true;
   try {
-    const response = await fetch(path);
+    const response = await request(path);
     if (!response.ok) throw new Error();
     display(await response.json());
-  } catch {
+  } catch (error) {
+    if (error instanceof Offline) {
+      disconnect();
+      const drafts = await storage?.get<Draft[]>(path);
+      if (drafts) display(drafts);
+      else status.textContent = "未取得のメモです。接続後に開いてください。";
+      return;
+    }
     status.textContent = "メモを取得できませんでした。閉じてもう一度お試しください。";
   }
 }

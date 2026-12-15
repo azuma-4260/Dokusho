@@ -1,9 +1,10 @@
-import { openPosition } from "./position.ts";
+import { Offline, prepare, storage, request, monitor, logout } from "./offline.ts";
+import { flushPositions, openPosition } from "./position.ts";
 import { memo, showPending } from "./memo.ts";
 import { element, origins, markOrigin, evidence, excerpts, type Evidence } from "./evidence.ts";
 import { reader } from "./reader.ts";
 import { inferences } from "./inferences.ts";
-import { loadShelf } from "./shelf.ts";
+import { indexShelf, loadShelf } from "./shelf.ts";
 import { loadEdition } from "./edition.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 
@@ -43,6 +44,10 @@ function inferenceView({ edge, parents, target, sources, joint }: ReturnType<typ
   return row;
 }
 
+const key = (book: Book) => "book:" + book.id + ":" + book.version;
+const shell = navigator.serviceWorker?.register("/sw.js")
+  .then(() => navigator.serviceWorker.ready).catch(() => undefined);
+
 async function openBook(selected: Book, node?: string) {
   document.querySelector("#title")!.textContent = selected.title;
   const content = document.createElement("div");
@@ -50,18 +55,40 @@ async function openBook(selected: Book, node?: string) {
   detail.replaceChildren(content);
   dialog.showModal();
   try {
-    const edition: BookDocument = await loadEdition(selected.id, selected.version);
+    let edition: BookDocument;
+    const notice = element("p", "");
+    try {
+      edition = await loadEdition(selected.id, selected.version, request);
+    } catch (error) {
+      if (!(error instanceof Offline) || !storage) throw error;
+      const saved = await storage.get<BookDocument>(key(selected));
+      if (!saved) {
+        content.textContent = "未取得です。接続後に再取得が必要です。";
+        return;
+      }
+      edition = saved;
+      notice.textContent = "オフライン・保存済み";
+    }
     const {book} = edition;
     if (content.isConnected) document.querySelector("#title")!.textContent = book.title;
     if (node && !edition.nodes.some(item => item.id === node)) {
       content.textContent = "リンク先の命題が見つかりません。";
       return;
     }
-    const sync = await openPosition(book.id, book.version, innerWidth).catch(() => undefined);
+    const sync = await openPosition(book.id, book.version, innerWidth, request, storage).catch(() => undefined);
+    if (storage && !notice.textContent) {
+      try {
+        if (!await Promise.race([shell, new Promise(resolve => setTimeout(resolve, 5000))])) throw Error();
+        await storage.put(key(book), edition);
+        notice.textContent = "保存完了・オフラインで読めます";
+      } catch {
+        notice.textContent = "保存できませんでした。空き容量を確認し、再取得が必要です。";
+      }
+    }
     const overview = document.createElement("details");
     const pending = document.createElement("details");
     pending.hidden = true;
-    void showPending(book, pending);
+    if (navigator.onLine) void showPending(book, pending);
     const wide = matchMedia("(min-width: 42rem)").matches;
     overview.open = wide && !sync?.saved;
     overview.append(element("summary", "概要"), element("p", edition.book.overview));
@@ -75,7 +102,7 @@ async function openBook(selected: Book, node?: string) {
     overview.append(element("h3", "中心命題"), element("p", edition.book.thesis));
     content.replaceChildren(
       element("p", book.author + " ／ " + book.edition),
-      overview,
+      notice, overview,
       memo(book, "book", "書籍のメモ"),
       pending,
       reader(edition, details, wide, node, sync),
@@ -90,11 +117,12 @@ async function openBook(selected: Book, node?: string) {
   }
 }
 
-function cover(book: Book) {
+function cover(book: Book, offline: boolean, saved: boolean) {
   const button = document.createElement("button");
   button.append(element("small", book.categories.join(" ・ ")),
     element("strong", book.title), element("span", book.author), element("small", book.edition));
-  if (book.cover) {
+  if (offline) button.append(element("small", saved ? "保存済み" : "未取得"));
+  if (!offline && book.cover) {
     const image = new Image();
     image.alt = "";
     image.onload = () => button.append(image);
@@ -108,13 +136,44 @@ async function start() {
   retry.hidden = true;
   status.textContent = "読み込み中…";
   try {
-    const search = await loadShelf();
-    const covers = new Map(search("").map(book => [book, cover(book)]));
+    if (!await prepare()) return;
+
+    let offline = false;
+    let list: Book[];
+    try {
+      list = (await loadShelf(request))("");
+    } catch (error) {
+      if (!(error instanceof Offline) || !storage) throw error;
+      offline = true;
+      list = await storage.get<Book[]>("shelf") ?? [];
+    }
+    const keys = new Set(await storage?.keys());
+
+    if (storage && !offline) {
+      const catalog = list.map(book => ({...book, overview: "", thesis: "", cover: null}));
+      await storage.put("shelf", catalog).catch(() => {});
+      void syncPositions(false);
+    }
+    if (offline) {
+      for (const entry of keys) {
+        if (!entry.startsWith("book:")) continue;
+        const [, id, version] = entry.split(":");
+        if (list.some(book => key(book) === entry)) continue;
+        const old = (await storage?.get<BookDocument>(entry))?.book;
+        if (old && old.id === id && old.version === Number(version)) {
+          list.push(old);
+        }
+      }
+    }
+    if (offline && !list.length) throw Error();
+    const search = indexShelf(list);
+    const covers = new Map(list.map(book => [book, cover(book, offline, keys.has(key(book)))]));
     const render = () => {
       const results = search(query.value);
-      status.textContent = results.length + "冊";
+      status.textContent = (offline ? "オフライン・" : "") + results.length + "冊";
       books.replaceChildren(...results.map(book => covers.get(book)!));
     };
+    if (storage) exit.before("開いた本をこの端末に保存します。");
     query.disabled = false;
     query.oninput = render;
     render();
@@ -127,10 +186,28 @@ async function start() {
       } else status.textContent = "リンク先の書籍が見つかりません。";
     }
   } catch {
-    status.textContent = "本棚を読み込めませんでした。";
+    status.textContent = navigator.onLine ? "本棚を読み込めませんでした。" :
+      "オフラインで利用できる本棚がありません。接続後に再取得が必要です。";
     retry.hidden = false;
   }
 }
 
+async function syncPositions(checkSession = true) {
+  try {
+    if (storage) {
+      if (checkSession && !(await request("/api/session")).ok) return;
+      await flushPositions(storage, request);
+    }
+  } catch (error) {
+    status.textContent = error instanceof Error ? error.message : "位置を同期できませんでした。";
+  }
+}
+
+monitor(syncPositions);
+const exit = element("button", "ログアウト");
+exit.onclick = () => void logout().catch(() => {
+  status.textContent = "接続後にログアウトを再試行します。";
+});
+document.querySelector("header")!.append(exit);
 retry.onclick = start;
 void start();

@@ -26,6 +26,10 @@ export async function loadShelf(request: typeof fetch = fetch) {
   const books: unknown = await response.json();
   if (!Array.isArray(books) || !books.every(isBook)) throw new Error("書誌情報が不正です");
 
+  return indexShelf(books);
+}
+
+export function indexShelf(books: Book[]) {
   const index = books.map(book => {
     const { title, author, edition, categories, overview, thesis } = book;
     const fields = [title, author, edition, ...categories, overview, thesis].map(normalize);
