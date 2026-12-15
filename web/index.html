@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本棚｜文脈</title>
+<link rel="stylesheet" href="./shelf.css">
+<script type="module" src="./main.js"></script>
+<main>
+  <header>文脈</header>
+  <h1>本棚</h1>
+  <label for="query">書名・著者・版・分類・概要・中心命題を検索</label>
+  <input id="query" type="search" placeholder="空白で区切るとすべての語を含む本を表示" disabled>
+  <p role="status" id="status"></p>
+  <button id="retry" hidden>再試行</button>
+  <section aria-label="書籍" id="books"></section>
+</main>
+<dialog aria-labelledby="title">
+  <h2 id="title"></h2>
+  <div aria-live="polite" id="detail"></div>
+  <form method="dialog"><button>閉じる</button></form>
+</dialog>
+</html>

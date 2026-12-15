@@ -10,7 +10,8 @@
     "test": "node --test db/*.test.mjs \"cli/**/*.test.ts\" \"web/**/*.test.ts\" \"server/**/*.test.ts\" server/auth.test.mjs",
     "generate:book-type": "node scripts/book-type.mjs",
     "validate": "node cli/validate-command.ts",
-    "import": "node cli/import-command.ts"
+    "import": "node cli/import-command.ts",
+    "build:web": "tsc -p web/tsconfig.build.json && cp web/index.html web/shelf.css work/web/"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
