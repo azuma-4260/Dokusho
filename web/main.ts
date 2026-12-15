@@ -1,3 +1,4 @@
+import { element, origins, markOrigin, evidence, excerpts, type Evidence } from "./evidence.ts";
 import { reader } from "./reader.ts";
 import { inferences } from "./inferences.ts";
 import { loadShelf } from "./shelf.ts";
@@ -12,21 +13,7 @@ const books = document.querySelector("#books")!;
 const dialog = document.querySelector("dialog")!;
 const detail = document.querySelector("#detail")!;
 
-function element(tag: string, text: string) {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  return node;
-}
-
-const origins = {
-  explicit: "著者の明示",
-  paraphrase: "言い換え",
-  synthesis: "統合",
-  implicit: "AIが補った暗黙の前提",
-  interpretation: "AI独自の解釈",
-};
-
-function inferenceView({ edge, parents, target, sources, joint }: ReturnType<typeof inferences>[number]) {
+function inferenceView({ edge, parents, target, sources, joint }: ReturnType<typeof inferences>[number], details: Evidence) {
   const row = element("details", "");
   row.className = "inference";
   const summary = element("summary", "");
@@ -35,10 +22,12 @@ function inferenceView({ edge, parents, target, sources, joint }: ReturnType<typ
   const arrow = element("span", edge.kind);
   arrow.className = "arrow";
   if (joint) arrow.prepend(element("b", "AND"));
+  markOrigin(arrow, edge.origin);
   arrow.append(element("small", origins[edge.origin]));
 
   function claim(node: typeof target) {
     const label = element("span", node.title);
+    markOrigin(label, node.origin);
     if (node.origin === "implicit" || node.origin === "interpretation") {
       label.append(element("small", origins[node.origin]));
     }
@@ -47,11 +36,8 @@ function inferenceView({ edge, parents, target, sources, joint }: ReturnType<typ
 
   premises.append(...parents.map(claim));
   summary.append(premises, arrow, claim(target));
-  row.append(summary, element("h4", "接続理由"), element("p", edge.reason), element("h4", "出典"));
-  for (const source of sources) {
-    const location = [source.chapter, source.section, source.page && source.page + "頁", source.block];
-    row.append(element("small", location.filter(Boolean).join(" ／ ")), element("blockquote", source.quote));
-  }
+  row.append(summary, element("h4", "接続理由"), element("p", edge.reason),
+    excerpts(sources), details.annotations(edge.id));
   return row;
 }
 
@@ -66,16 +52,25 @@ async function openBook(book: Book) {
     const overview = document.createElement("details");
     overview.open = matchMedia("(min-width: 42rem)").matches;
     overview.append(element("summary", "概要"), element("p", edition.book.overview));
+    const details = evidence(edition);
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.onchange = () => content.classList.toggle("show-criticism", toggle.checked);
+    const label = document.createElement("label");
+    label.className = "criticism-toggle";
+    label.append(toggle, "AIの批判を表示");
     content.replaceChildren(
       element("p", book.author + " ／ " + book.edition),
       overview,
       element("h3", "中心命題"),
       element("p", edition.book.thesis),
       element("h3", "命題の展開"),
-      reader(edition, origins),
+      element("p", "破線は、AIが補った暗黙の前提やAI独自の解釈を示します。"),
+      label,
+      reader(edition, details),
       element("h3", "論証"),
       element("p", "AND は、複数の前提を一緒に使うことを示します。矢印を選ぶと接続理由と出典が開きます。"),
-      ...inferences(edition).map(inferenceView),
+      ...inferences(edition).map(row => inferenceView(row, details)),
     );
   } catch {
     content.textContent = "この版を読み込めませんでした。閉じてもう一度お試しください。";

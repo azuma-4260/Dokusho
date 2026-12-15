@@ -1,14 +1,14 @@
+import { markOrigin, origins, type Evidence } from "./evidence.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 
 export function tree(
   doc: BookDocument,
   ids: string[],
-  origins: Record<string, string>,
+  details: Evidence,
   focus: (id: string) => void,
   expandRoot = false,
 ): HTMLElement {
   const nodes = new Map(doc.nodes.map(node => [node.id, node]));
-  const sources = new Map(doc.sources.map(source => [source.id, source]));
 
   function branch(id: string, expanded = false) {
     const node = nodes.get(id)!;
@@ -23,6 +23,7 @@ export function tree(
     text.textContent = node.text;
     const meta = document.createElement("small");
     meta.textContent = origins[node.origin] + " ／ " + (count ? "子の命題 " + count + "件" : "詳細・出典");
+    markOrigin(claim, node.origin);
     claim.append(title, text, meta);
     frame.append(claim);
 
@@ -44,18 +45,8 @@ export function tree(
         return;
       }
       frame.append(children);
-      if (count) {
-        for (const child of node.children) children.append(branch(child));
-      } else {
-        for (const ref of node.refs) {
-          const { chapter, section, page, block, quote } = sources.get(ref)!;
-          const location = document.createElement("small");
-          location.textContent = [chapter, section, page && page + "頁", block].filter(Boolean).join(" ／ ");
-          const excerpt = document.createElement("blockquote");
-          excerpt.textContent = quote;
-          children.append(location, excerpt);
-        }
-      }
+      children.append(details.cite(node.refs), details.annotations(id));
+      for (const child of node.children) children.append(branch(child));
     }
 
     claim.onclick = () => setOpen(!children.parentNode);
