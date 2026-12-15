@@ -15,6 +15,40 @@ export function memo(book: Book, target: Target, label: string) {
   return button(label, () => void edit(book, target, label));
 }
 
+type Pending = {version: number} & (
+  {kind: "book"; target: null} | {kind: "node" | "edge" | "term"; target: string}
+);
+
+export async function showPending(book: Book, panel: HTMLDetailsElement) {
+  try {
+    const response = await fetch(`/api/pending/${book.id}/${book.version}`);
+    if (!response.ok) throw Error();
+    const pending: Pending[] = await response.json();
+    if (!pending.length) return;
+    const summary = document.createElement("summary");
+    summary.textContent = `移行を保留したメモ（${pending.length}件）`;
+    panel.append(summary);
+    const labels = {book: "書籍", node: "命題", edge: "接続", term: "用語"};
+    for (const {version, kind, target} of pending) {
+      const row = document.createElement("p");
+      const link = document.createElement("a");
+      link.href = `?book=${book.id}&version=${version}` + (kind === "node" ? "&node=" + target : "");
+      link.textContent = `第${version}版を開く`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      const label = `第${version}版の${labels[kind]}${target ? "「" + target + "」" : ""}のメモ`;
+      row.append(link, "　", memo({...book, version}, kind === "book" ? "book" : `${kind}/${target}`, label));
+      panel.append(row);
+    }
+    panel.hidden = false;
+  } catch {
+    const summary = document.createElement("summary");
+    summary.textContent = "保留中のメモを取得できませんでした。本を開き直してください。";
+    panel.replaceChildren(summary);
+    panel.hidden = false;
+  }
+}
+
 async function edit(book: Book, target: Target, label: string) {
   const path = `/api/memos/${book.id}/${book.version}/${target}`;
   const dialog = document.createElement("dialog");

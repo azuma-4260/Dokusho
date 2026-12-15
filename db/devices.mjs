@@ -29,5 +29,5 @@ export async function devices(t, path) {
   const a = await device("a", "me");
   const b = await device("b", "me");
   const other = await device("c", "other");
-  return {a, b, other};
+  return {a, b, other, db};
 }

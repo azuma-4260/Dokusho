@@ -1,3 +1,4 @@
+import { planMigration } from "./migration.ts";
 import { readFileSync } from "node:fs";
 import { gzipSync, gunzipSync } from "node:zlib";
 import type { Client } from "pg";
@@ -10,6 +11,14 @@ type Plan = {
   already_registered: boolean;
   note_count: number;
 };
+
+async function restore(db: Pick<Client, "query">, id: string, version: number, digest: string) {
+  const { rows } = await db.query<{ payload: Buffer }>(
+    "SELECT payload FROM edition_chunks WHERE book_id=$1 AND version=$2 ORDER BY part", [id, version]);
+  const restored = gunzipSync(Buffer.concat(rows.map(row => row.payload)));
+  if (sha256(restored) !== digest) throw new Error("保存した書籍のハッシュが一致しません。");
+  return restored;
+}
 
 export async function importBook(db: Pick<Client, "query">, owner: string,
   path: string, dir: string, review: string, mode: "--dry-run" | "--commit") {
@@ -28,8 +37,15 @@ export async function importBook(db: Pick<Client, "query">, owner: string,
   try {
     const { rows: [plan] } = await db.query<Plan>("SELECT * FROM plan_import($1,$2,$3,$4)",
       [owner, id, version, digest]);
-    if (plan.note_count) throw new Error("メモ " + plan.note_count + " 件の移行が必要なため更新できません。");
-    const result = { ...plan, id, version, cover, compressed_bytes: compressed.length };
+    let migration;
+    if (plan.previous_version !== null && !plan.already_registered) {
+      const {rows: [previous]} = await db.query<{digest: string}>(
+        "SELECT digest FROM editions WHERE book_id=$1 AND version=$2 FOR UPDATE", [id, plan.previous_version]);
+      const saved = await restore(db, id, plan.previous_version, previous.digest);
+      migration = await planMigration(db, owner, JSON.parse(saved.toString("utf8")), doc);
+    }
+    const result = { ...plan, id, version, cover, compressed_bytes: compressed.length,
+      migration: migration?.counts };
     if (mode !== "--commit" || plan.already_registered) {
       await db.query("ROLLBACK");
       return result;
@@ -46,10 +62,8 @@ export async function importBook(db: Pick<Client, "query">, owner: string,
       await db.query("INSERT INTO edition_chunks(book_id,version,part,payload) VALUES ($1,$2,$3,$4)",
         [id, version, offset / chunkSize, compressed.subarray(offset, offset + chunkSize)]);
     }
-    const { rows } = await db.query<{ payload: Buffer }>(
-      "SELECT payload FROM edition_chunks WHERE book_id=$1 AND version=$2 ORDER BY part", [id, version]);
-    const restored = gunzipSync(Buffer.concat(rows.map(row => row.payload)));
-    if (sha256(restored) !== digest) throw new Error("保存した書籍のハッシュが一致しません。");
+    await restore(db, id, version, digest);
+    await migration?.apply();
     const search = [title, author, edition, ...categories, overview, thesis]
       .join("\n").normalize("NFKC").toLowerCase();
     await db.query(`UPDATE books SET current_version=$2, metadata=$3, normalized_search=$4, cover_key=$5
