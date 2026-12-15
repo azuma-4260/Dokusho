@@ -1,3 +1,4 @@
+import type { openPosition, Page } from "./position.ts";
 import { memo } from "./memo.ts";
 import { reading } from "./reading.ts";
 import { element, markOrigin, origins, type Evidence } from "./evidence.ts";
@@ -12,7 +13,7 @@ function button(label: string, action: () => void) {
   return control;
 }
 
-export function reader(doc: BookDocument, details: Evidence, wide: boolean, initial?: string) {
+export function reader(doc: BookDocument, details: Evidence, wide: boolean, initial?: string, sync?: Awaited<ReturnType<typeof openPosition>>) {
   const section = document.createElement("section");
   section.className = "reader";
   const trail = document.createElement("nav");
@@ -32,8 +33,8 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
       const node = nodes.get(id)!;
       const link = button(node.title, () => {
         glossary.open = false;
-        if (graph.hidden) read(id);
-        else focus(id);
+        if (graph.hidden) read([id]);
+        else focus([id]);
       });
       markOrigin(link, node.origin);
       link.append(element("small", origins[node.origin]));
@@ -51,12 +52,42 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
   if (doc.terms.length) section.append(glossary);
   section.append(pane, graph);
 
-  type Position = { id: string; via?: string };
-  const visits: Position[] = [];
-  let position: Position = { id: initial ?? doc.roots[0] };
+  const valid = (path: string[]) => path.length && path.every(id => nodes.has(id));
+  const saved = !initial && sync?.saved && valid(sync.saved.path) ? sync.saved : null;
+  const visits: string[][] = [];
+  let position = saved?.path ?? [initial ?? doc.roots[0]];
+  const log = document.createElement("details");
+  log.append(element("summary", "閲覧履歴"));
+  const status = document.createElement("small");
+  status.role = "status";
+  section.append(log, status);
+  if (!sync) status.textContent = "読書位置を取得できないため、この間の操作は保存されません。";
+  function record(path: string[]) {
+    const entry = button(path.map(id => nodes.get(id)!.title).join(" › "), () => {
+      log.open = false;
+      read(path);
+    });
+    log.querySelector("summary")!.after(entry);
+  }
+  for (const {path} of sync?.history.slice().reverse() ?? []) if (valid(path)) record(path);
+
+  let wheelSave: number | undefined;
+  function save() {
+    clearTimeout(wheelSave);
+    if (!sync) return;
+    const pages = [...history, current].map(({path, anchor, expanded, view}) =>
+      ({path, anchor, expanded: [...expanded.values()], view: {...view}}));
+    status.textContent = "位置を保存中…";
+    void sync.save({pages, path: position, single: graph.hidden, width: innerWidth}).then(
+      () => status.textContent = "",
+      error => status.textContent = error instanceof TypeError ? "位置を保存できませんでした。" : error.message,
+    );
+  }
+
   const back = button("戻る", () => {
     position = visits.pop()!;
     display(true);
+    save();
   });
   const switchView = button("", () => {
     if (graph.hidden && history.length) {
@@ -66,14 +97,17 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
     }
     display(!graph.hidden);
     if (!graph.hidden) fit();
+    save();
   });
   controls.append(switchView, back);
 
-  function read(id: string, via?: string) {
+  function read(path: string[]) {
     if (graph.hidden) visits.push(position);
     else visits.length = 0;
-    position = { id, via };
+    position = path;
     display(true);
+    record(path);
+    save();
   }
 
   function display(single: boolean, moveFocus = true) {
@@ -82,8 +116,10 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
     back.hidden = !single || !visits.length;
     switchView.textContent = single ? "全景" : "読解";
     if (single) {
-      const { id, via } = position;
-      pane.replaceChildren(reading(doc, details, id, via, next => read(next, id)));
+      const id = position.at(-1)!;
+      pane.replaceChildren(reading(doc, details, id, position.at(-2), next =>
+        read(nodes.get(id)!.children.includes(next) ? [...position, next] :
+          next === position.at(-2) ? position.slice(0, -1) : [next])));
       const heading = pane.querySelector("h3")!;
       if (moveFocus) heading.focus();
     } else if (moveFocus) {
@@ -91,16 +127,24 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
     }
   }
 
-  function page(id?: string, via?: string) {
-    const layer = tree(doc, id ? [id] : doc.roots, details, focus, read, !!id, via);
+  function page(path: string[] = [], restored?: Page) {
+    const expanded = new Map<string, string[]>();
+    for (const item of restored?.expanded ?? (path.length ? [path] : [])) expanded.set(item.join("/"), item);
+    const layer = tree(doc, path, details, focus, read, expanded, selected => {
+      current.anchor = position = selected;
+      record(selected);
+      save();
+    });
     return {
-      layer, title: id ? nodes.get(id)!.title : "全体",
-      view: { x: 0, y: 0, scale: 1 },
+      path, expanded, layer, anchor: restored?.anchor ?? (path.length ? path : [doc.roots[0]]),
+      title: path.length ? nodes.get(path.at(-1)!)!.title : "全体",
+      view: restored?.view ?? { x: 0, y: 0, scale: 1 },
     };
   }
 
-  let current = page();
-  const history: typeof current[] = [];
+  const history = (saved?.pages ?? []).filter(item =>
+    (!item.path.length || valid(item.path)) && valid(item.anchor)).map(item => page(item.path, item));
+  let current = history.pop() ?? page();
   const percent = document.createElement("span");
 
   function render() {
@@ -116,7 +160,9 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
       trail.append(button(previous.title, () => {
         current = previous;
         history.length = index;
+        position = current.anchor;
         show();
+        save();
       }), " › ");
     });
     trail.append(current.title);
@@ -124,13 +170,15 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
     if (frame.isConnected && !graph.hidden) tools.querySelector("button")!.focus();
   }
 
-  function focus(id: string, via?: string) {
-    position = { id, via };
+  function focus(path: string[]) {
+    position = path;
     visits.length = 0;
     history.push(current);
-    current = page(id, via);
+    current = page(path);
     show();
     frame.querySelector("button")?.focus();
+    record(path);
+    save();
   }
 
   function fit() {
@@ -145,12 +193,17 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
     render();
   }
 
-  function zoom(factor: number, point = { x: frame.clientWidth / 2, y: frame.clientHeight / 2 }) {
-    current.view = move(current.view, point, point, factor);
+  function zoom(factor: number, point?: {x: number; y: number}) {
+    const center = point ?? { x: frame.clientWidth / 2, y: frame.clientHeight / 2 };
+    current.view = move(current.view, center, center, factor);
     render();
+    if (point) {
+      clearTimeout(wheelSave);
+      wheelSave = window.setTimeout(save, 150);
+    } else save();
   }
 
-  tools.append(button("縮小", () => zoom(0.8)), percent, button("拡大", () => zoom(1.25)), button("全景", fit));
+  tools.append(button("縮小", () => zoom(0.8)), percent, button("拡大", () => zoom(1.25)), button("全景", () => { fit(); save(); }));
   function point(event: MouseEvent) {
     const rect = frame.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -191,6 +244,7 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
   };
   frame.onpointerup = frame.onpointercancel = (event: PointerEvent) => {
     pointers.delete(event.pointerId);
+    if (dragged && !pointers.size) save();
   };
   frame.addEventListener("click", event => {
     if (dragged && event.detail) event.stopPropagation();
@@ -205,6 +259,10 @@ export function reader(doc: BookDocument, details: Evidence, wide: boolean, init
     render();
   });
   show();
-  display(!!initial || !wide, false);
+  display(saved?.single ?? (!!initial || !wide), false);
+  if (saved) requestAnimationFrame(() => {
+    const target = graph.hidden ? pane.querySelector("h3") : frame;
+    target?.scrollIntoView({block: "nearest"});
+  });
   return section;
 }

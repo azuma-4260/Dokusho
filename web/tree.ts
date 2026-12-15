@@ -3,16 +3,18 @@ import type { BookDocument } from "../cli/book.d.ts";
 
 export function tree(
   doc: BookDocument,
-  ids: string[],
+  focused: string[],
   details: Evidence,
-  focus: (id: string, parent?: string) => void,
-  read: (id: string, parent?: string) => void,
-  expandRoot = false,
-  rootParent?: string,
+  focus: (path: string[]) => void,
+  read: (path: string[]) => void,
+  expanded: Map<string, string[]>,
+  select: (path: string[]) => void,
 ): HTMLElement {
   const nodes = new Map(doc.nodes.map(node => [node.id, node]));
 
-  function branch(id: string, expanded = false, parent?: string) {
+  function branch(path: string[]) {
+    const id = path.at(-1)!;
+    const key = path.join("/");
     const node = nodes.get(id)!;
     const count = node.children.length;
     const frame = document.createElement("div");
@@ -30,14 +32,14 @@ export function tree(
     const openReader = document.createElement("button");
     openReader.textContent = "読む";
     openReader.setAttribute("aria-label", node.title + "を読む");
-    openReader.onclick = () => read(id, parent);
+    openReader.onclick = () => read(path);
     frame.append(claim, openReader);
 
-    if (count && !expanded) {
+    if (count && path !== focused) {
       const button = document.createElement("button");
       button.className = "focus";
       button.textContent = "集中";
-      button.onclick = () => focus(id, parent);
+      button.onclick = () => focus(path);
       frame.append(button);
     }
 
@@ -52,15 +54,26 @@ export function tree(
       }
       frame.append(children);
       children.append(details.cite(node.refs), details.annotations(id));
-      for (const child of node.children) children.append(branch(child, false, id));
+      for (const child of node.children) children.append(branch([...path, child]));
     }
 
-    claim.onclick = () => setOpen(!children.parentNode);
-    setOpen(expanded);
+    claim.onclick = () => {
+      const open = !children.parentNode;
+      if (open) expanded.set(key, path);
+      else {
+        for (const entry of expanded.keys()) {
+          if (entry === key || entry.startsWith(key + "/")) expanded.delete(entry);
+        }
+      }
+      setOpen(open);
+      select(path);
+    };
+    setOpen(expanded.has(key));
     return frame;
   }
 
   const root = document.createElement("div");
-  for (const id of ids) root.append(branch(id, expandRoot && id === ids[0], rootParent));
+  if (focused.length) root.append(branch(focused));
+  else for (const id of doc.roots) root.append(branch([id]));
   return root;
 }
