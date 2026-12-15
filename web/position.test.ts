@@ -1,4 +1,4 @@
-import { openPosition, type Snapshot } from "./position.ts";
+import { flushPositions, openPosition, type Snapshot } from "./position.ts";
 
 const saved: Snapshot = {
   path: ["root", "child"], single: false, width: 1200,
@@ -25,3 +25,66 @@ for (const other of [await open(false, 1200), await open(true, 390)]) {
 }
 await Promise.all([pc.save(saved), pc.save(saved)]);
 if (bases.join() !== "3,4") throw Error("連続操作で直前の保存結果を使っていません");
+
+const entries = new Map<string, unknown>();
+const store = {
+  async get<T>(key: string) { return structuredClone(entries.get(key)) as T | undefined; },
+  async put(key: string, value: unknown) { entries.set(key, structuredClone(value)); },
+  async keys() { return [...entries.keys()]; },
+};
+let online = true;
+let revision = 5;
+const posts: {base: number; update: string; position: Snapshot}[] = [];
+const request: typeof fetch = async (url, options) => {
+  if (!online) throw new TypeError("offline");
+  if (String(url).endsWith("/session")) return Response.json({csrf: "token"});
+  if (!options) return Response.json({revision, position: null, history: [], sameDevice: false});
+  const body = JSON.parse(String(options.body));
+  posts.push(body);
+  if (body.base !== revision) return new Response(null, {status: 409});
+  return Response.json({revision: ++revision});
+};
+const resume = () => openPosition("choice", 1, 1200, request, store);
+const first = await resume();
+online = false;
+await first.save(saved);
+const reopened = await resume();
+if (reopened.saved?.path.join() !== "root,child" || reopened.history[0].path.join() !== "root,child") {
+  throw Error("オフラインで位置と履歴を復元できません");
+}
+await reopened.save({...saved, path: ["root"]});
+online = true;
+await flushPositions(store, request);
+await flushPositions(store, request);
+if (posts.map(p => p.base).join() !== "5,6" || posts[1].position.path.join() !== "root") {
+  throw Error("再接続時に操作順に同期できません");
+}
+online = false;
+await reopened.save(saved);
+revision++;
+online = true;
+const conflict = await flushPositions(store, request).then(() => false, () => true);
+await flushPositions(store, request);
+if (!conflict || revision !== 8 || posts.length !== 3) throw Error("別の端末の位置を保持できません");
+
+const denied = await openPosition("choice", 1, 1200, async () => new Response(null, {status: 401}), store)
+  .then(() => false, () => true);
+if (!denied) throw Error("認証に失敗したときは端末から復元できません");
+const afterConflict = await resume();
+let sent = "";
+const interrupted: typeof fetch = async (url, options) => {
+  if (options?.method !== "POST") return request(url, options);
+  const {update} = JSON.parse(String(options.body));
+  if (!sent) {
+    sent = update;
+    throw new TypeError("offline");
+  }
+  if (sent !== update) throw Error("再送時に更新IDが変わりました");
+  return Response.json({revision: 9});
+};
+online = false;
+await afterConflict.save(saved);
+online = true;
+await flushPositions(store, interrupted).catch(() => {});
+await flushPositions(store, interrupted);
+if (!sent) throw Error("未送信の位置が失われました");
