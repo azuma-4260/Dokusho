@@ -98,13 +98,18 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
     }
 
     const book = /^GET \/api\/books\/([a-z][a-z0-9_-]{0,63})\/versions(?:\/([1-9]\d{0,9})\/(?:manifest|chunks\/(0|[1-9]\d{0,9})))?$/.exec(route);
-    if (!book && route !== 'GET /api/shelf' && !['GET /auth/devices', 'GET /api/session', 'POST /api/logout', 'POST /api/revoke'].includes(route)) return reply(404);
+    const memo = /^\/api\/memos\/([a-z][a-z0-9_-]{0,63})\/([1-9]\d{0,9})\/(book|node|edge|term)(?:\/([a-z][a-z0-9_-]{0,63}))?$/.exec(url.pathname);
+    const isMemo = memo && ['GET','POST'].includes(request.method);
+    if (!isMemo && !book && route !== 'GET /api/shelf' && !['GET /auth/devices', 'GET /api/session', 'POST /api/logout', 'POST /api/revoke'].includes(route)) return reply(404);
     const value = cookie(request, sessionName);
     if (!value) return reply(401);
+    const form = request.headers.get('content-type') === 'application/x-www-form-urlencoded';
     if (request.method === 'POST') {
-      const form = request.headers.get('content-type') === 'application/x-www-form-urlencoded';
       const submitted = form ? new URLSearchParams(await request.text()).get('csrf') : request.headers.get('x-csrf-token');
       if (submitted !== hash('csrf:' + value)) return reply(403);
+      if (isMemo && form) return reply(400);
+    }
+    if (route === 'POST /api/logout' || route === 'POST /api/revoke') {
       const logout = route === 'POST /api/logout';
       const removed = await db.query(`DELETE FROM sessions target USING active_sessions caller
         WHERE caller.token_hash=$1 AND target.owner_id=caller.owner_id
@@ -126,7 +131,9 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
       [hash(value), hash(next)])).rows;
     if (!session) return reply(401);
     let response: Response;
-    if (book || route === 'GET /api/shelf') {
+    if (isMemo) {
+      response = await memos(db, session.owner_id, memo, request);
+    } else if (book || route === 'GET /api/shelf') {
       response = await library(db, session.owner_id, book);
     } else {
       const devices = (await db.query<Device>(`SELECT id, remember, created_at, last_used
@@ -172,4 +179,35 @@ async function library(db: Database, owner: string, book: RegExpExecArray | null
     FROM books JOIN editions e USING (book_id)
     WHERE owner_id=$1 AND book_id=$2 AND version=$3`, [owner, id, version])).rows;
   return edition ? json(edition) : reply(404);
+}
+
+async function memos(db: Database, owner: string, match: RegExpExecArray, request: Request) {
+  const [path, book, version, kind, target] = match;
+  if ((kind === 'book') !== !target || Number(version) > 2147483647) return reply(404);
+  const edition = await db.query(`SELECT 1 FROM books JOIN editions USING (book_id)
+    WHERE owner_id=$1 AND book_id=$2 AND version=$3`, [owner, book, version]);
+  if (!edition.rows.length) return reply(404);
+
+  if (request.method === 'POST') {
+    const data = await request.json().catch(() => null);
+    if (typeof data?.body !== 'string' || data.body.includes('\0') ||
+        typeof data.update !== 'string' || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(data.update) ||
+        !(data.base === null || (Number.isSafeInteger(data.base) && data.base > 0))) return reply(400);
+    if (data.base !== null) {
+      const base = await db.query(`SELECT 1 FROM note_revisions
+        WHERE owner_id=$1 AND note_id=$2 AND revision=$3`, [owner, path, data.base]);
+      if (!base.rows.length) return reply(409);
+    }
+    const [result] = (await db.query<{saved: boolean}>(
+      'SELECT append_memo($1,$2,$3,$4,$5,$6,$7,$8,$9) AS saved',
+      [owner, path, book, version, kind, target ?? null, data.base, data.body, data.update])).rows;
+    if (!result.saved) return reply(409);
+  }
+  const {rows} = await db.query(`
+    SELECT revision::float8 AS revision, body_md AS body, update_id AS "update"
+    FROM note_revisions r WHERE owner_id=$1 AND note_id=$2 AND deleted_at IS NULL
+      AND NOT EXISTS (SELECT FROM note_revisions child
+        WHERE child.owner_id=$1 AND child.note_id=$2 AND child.base_revision=r.revision)
+    ORDER BY revision DESC`, [owner, path]);
+  return reply(200, {'Content-Type':'application/json'}, JSON.stringify(rows));
 }
