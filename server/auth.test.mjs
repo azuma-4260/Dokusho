@@ -53,13 +53,15 @@ test('本人確認と端末ごとの期限、更新、失効', async t => {
   assert.equal((await session(first + 'x')).status, 401);
   const info = await (await session(second)).json();
   assert.equal(info.remember, false);
+  assert.equal(info.offlineUntil, null);
   assert.equal(info.devices.length, 2);
   await db.exec("UPDATE sessions SET created_at=now()-interval '2 days', rotated_at=now()-interval '2 days' WHERE remember");
   const renewed = await session(first);
   const current = cookieOf(renewed);
   assert.equal((await session(first)).status, 401);
-  const {csrf, ownerId} = await renewed.json();
+  const {csrf, ownerId, offlineUntil} = await renewed.json();
   assert.equal(ownerId, 'reader');
+  assert.ok(Math.abs(offlineUntil - Date.now() - 7 * 86400000) < 60000);
   await db.exec("INSERT INTO owners VALUES ('other','https://id.example','other')");
   subject = 'other';
   const other = cookieOf(await login(false));
@@ -85,6 +87,7 @@ test('本人確認と端末ごとの期限、更新、失効', async t => {
     body:new URLSearchParams({csrf:csrfField}),
   }));
   assert.equal(logout.headers.get('location'), '/auth/login');
+  assert.equal(logout.headers.get("clear-site-data"), '"storage"');
   assert.match(logout.headers.get('set-cookie'), /Max-Age=0/);
   assert.equal((await session(formCookie)).status, 401);
   const changed = cookieOf(await login(false));
