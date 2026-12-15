@@ -76,3 +76,24 @@ summary { cursor: pointer; }
     clip-path: polygon(44% 0, 56% 0, 56% 65%, 95% 65%, 50% 100%, 5% 65%, 44% 65%);
   }
 }
+
+.reader nav { color: #174844; margin-block: .5rem; }
+.reader button { border: 1px solid #bbb6a9; background: white; border-radius: .4rem; }
+.reader .tools { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.viewport {
+  height: min(60dvh, 36rem);
+  margin-top: .6rem;
+  overflow: clip;
+  background: #faf8f2;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.viewport:active { cursor: grabbing; }
+.viewport > div { transform-origin: top left; padding: .6rem; }
+.branch { padding: .4rem; border: 1px solid #b1c7c2; border-radius: .6rem; background: #fff; }
+.branch + .branch, .children { margin-top: .5rem; }
+.branch .claim { width: 100%; text-align: left; background: #edf3f1; border: none; }
+.claim b, .claim small { display: block; color: #174844; }
+.branch .focus { margin-top: .3rem; padding: .2rem .6rem; }
+.viewport button:focus-visible { outline-offset: -3px; }
