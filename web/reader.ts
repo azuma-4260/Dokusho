@@ -1,3 +1,4 @@
+import { reading } from "./reading.ts";
 import { element, markOrigin, origins, type Evidence } from "./evidence.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 import { tree } from "./tree.ts";
@@ -10,7 +11,7 @@ function button(label: string, action: () => void) {
   return control;
 }
 
-export function reader(doc: BookDocument, details: Evidence) {
+export function reader(doc: BookDocument, details: Evidence, wide: boolean) {
   const section = document.createElement("section");
   section.className = "reader";
   const trail = document.createElement("nav");
@@ -18,19 +19,20 @@ export function reader(doc: BookDocument, details: Evidence) {
   tools.className = "tools";
   const frame = document.createElement("div");
   frame.className = "viewport";
-  const glossary = document.createElement("div");
+  const glossary = document.createElement("details");
+  glossary.append(element("summary", "用語集"));
   glossary.className = "glossary";
   const nodes = new Map(doc.nodes.map(node => [node.id, node]));
-  if (doc.terms.length) glossary.append(element("h4", "用語集"));
+
   for (const term of doc.terms) {
     const entry = document.createElement("details");
     entry.append(element("summary", term.name), element("p", term.definition));
     for (const id of term.stages) {
       const node = nodes.get(id)!;
       const link = button(node.title, () => {
-        focus(id);
-        frame.querySelector<HTMLButtonElement>(".claim")!.focus();
-        frame.scrollIntoView({ block: "nearest" });
+        glossary.open = false;
+        if (graph.hidden) read(id);
+        else focus(id);
       });
       markOrigin(link, node.origin);
       link.append(element("small", origins[node.origin]));
@@ -39,10 +41,57 @@ export function reader(doc: BookDocument, details: Evidence) {
     entry.append(details.cite(term.refs));
     glossary.append(entry);
   }
-  section.append(glossary, trail, tools, frame);
+  const graph = document.createElement("div");
+  graph.append(trail, tools, frame);
+  const pane = document.createElement("div");
+  const controls = document.createElement("div");
+  controls.className = "tools";
+  section.append(controls);
+  if (doc.terms.length) section.append(glossary);
+  section.append(pane, graph);
 
-  function page(id?: string) {
-    const layer = tree(doc, id ? [id] : doc.roots, details, focus, !!id);
+  type Position = { id: string; via?: string };
+  const visits: Position[] = [];
+  let position: Position = { id: doc.roots[0] };
+  const back = button("戻る", () => {
+    position = visits.pop()!;
+    display(true);
+  });
+  const switchView = button("", () => {
+    if (graph.hidden && history.length) {
+      current = history[0];
+      history.length = 0;
+      show();
+    }
+    display(!graph.hidden);
+    if (!graph.hidden) fit();
+  });
+  controls.append(switchView, back);
+
+  function read(id: string, via?: string) {
+    if (graph.hidden) visits.push(position);
+    else visits.length = 0;
+    position = { id, via };
+    display(true);
+  }
+
+  function display(single: boolean, moveFocus = true) {
+    graph.hidden = single;
+    pane.hidden = !single;
+    back.hidden = !single || !visits.length;
+    switchView.textContent = single ? "全景" : "読解";
+    if (single) {
+      const { id, via } = position;
+      pane.replaceChildren(reading(doc, details, id, via, next => read(next, id)));
+      const heading = pane.querySelector("h3")!;
+      if (moveFocus) heading.focus();
+    } else if (moveFocus) {
+      tools.querySelector("button")!.focus();
+    }
+  }
+
+  function page(id?: string, via?: string) {
+    const layer = tree(doc, id ? [id] : doc.roots, details, focus, read, !!id, via);
     return {
       layer, title: id ? nodes.get(id)!.title : "全体",
       view: { x: 0, y: 0, scale: 1 },
@@ -71,12 +120,16 @@ export function reader(doc: BookDocument, details: Evidence) {
     });
     trail.append(current.title);
     render();
+    if (frame.isConnected && !graph.hidden) tools.querySelector("button")!.focus();
   }
 
-  function focus(id: string) {
+  function focus(id: string, via?: string) {
+    position = { id, via };
+    visits.length = 0;
     history.push(current);
-    current = page(id);
+    current = page(id, via);
     show();
+    frame.querySelector("button")?.focus();
   }
 
   function fit() {
@@ -141,6 +194,16 @@ export function reader(doc: BookDocument, details: Evidence) {
   frame.addEventListener("click", event => {
     if (dragged && event.detail) event.stopPropagation();
   }, true);
+  frame.addEventListener("focusin", event => {
+    if (!(event.target instanceof HTMLElement) || !event.target.matches(":focus-visible")) return;
+    const target = event.target.getBoundingClientRect();
+    const bounds = frame.getBoundingClientRect();
+    const view = current.view;
+    if (target.top < bounds.top || target.bottom > bounds.bottom) view.y += bounds.top - target.top;
+    if (target.left < bounds.left || target.right > bounds.right) view.x += bounds.left - target.left;
+    render();
+  });
   show();
+  display(!wide, false);
   return section;
 }
