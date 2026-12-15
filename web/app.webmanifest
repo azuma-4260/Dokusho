@@ -1,0 +1,10 @@
+{
+  "name": "文脈の本棚",
+  "short_name": "文脈",
+  "lang": "ja",
+  "start_url": "/",
+  "display": "standalone",
+  "icons": [
+    {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}
+  ]
+}

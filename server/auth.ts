@@ -120,6 +120,7 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
         [hash(value), logout, logout ? null : url.searchParams.get('id')]);
       if (!removed.rows.length) return reply(401);
       const headers: Record<string,string> = {};
+      if (logout) headers['Clear-Site-Data'] = '"storage"';
       if (logout) headers['Set-Cookie'] = sessionName + '=' + flags + '; Max-Age=0';
       if (form) headers.location = logout ? '/auth/login' : '/auth/devices';
       return reply(form ? 303 : 204, headers);
@@ -150,6 +151,7 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
         ? devicePage(devices, session.id, csrf)
         : reply(200, {'Content-Type':'application/json'}, JSON.stringify({
             id: session.id, ownerId: session.owner_id, remember: session.remember, devices, csrf,
+            offlineUntil: session.remember ? Date.now() + Math.min(604800, session.remaining) * 1000 : null,
           }));
     }
     if (session.rotated) {
