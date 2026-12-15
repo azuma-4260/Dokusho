@@ -144,12 +144,13 @@ CREATE TABLE events (
   entity_id text NOT NULL,
   path jsonb NOT NULL,
   visited_at timestamptz NOT NULL DEFAULT now(),
+  received_order bigint GENERATED ALWAYS AS IDENTITY,
   PRIMARY KEY (owner_id, event_id),
   FOREIGN KEY (owner_id, book_id) REFERENCES books (owner_id, book_id),
   FOREIGN KEY (book_id, version) REFERENCES editions (book_id, version)
 );
 
-CREATE INDEX visit_history ON events (owner_id, book_id, version, visited_at DESC);
+CREATE INDEX visit_history ON events (owner_id, book_id, version, received_order DESC);
 
 CREATE TABLE positions (
   owner_id text,

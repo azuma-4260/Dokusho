@@ -237,6 +237,6 @@ async function positions(db: Database, session: Session, match: RegExpExecArray,
     FROM positions WHERE owner_id=$1 AND book_id=$2 AND version=$3
     ORDER BY revision DESC LIMIT 1`, [...key, session.id])).rows;
   const {rows: history} = await db.query(`SELECT path FROM events
-    WHERE owner_id=$1 AND book_id=$2 AND version=$3 ORDER BY visited_at DESC LIMIT 100`, key);
+    WHERE owner_id=$1 AND book_id=$2 AND version=$3 ORDER BY received_order DESC LIMIT 100`, key);
   return json({...(latest ?? {revision: 0, position: null, sameDevice: false}), history});
 }
