@@ -29,6 +29,11 @@ function reply(status: number, headers: Record<string, string> = {}, body: BodyI
   }});
 }
 
+const formHeaders = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Referrer-Policy': 'same-origin',
+};
+
 type Device = { id: string; remember: boolean; created_at: Date; last_used: Date };
 
 function devicePage(devices: Device[], current: string, csrf: string) {
@@ -43,7 +48,7 @@ function devicePage(devices: Device[], current: string, csrf: string) {
         <button>${here ? 'ログアウト' : 'このログインを失効させる'}</button>
       </form></li>`;
   });
-  return reply(200, {'Content-Type':'text/html; charset=utf-8'}, `<!doctype html>
+  return reply(200, formHeaders, `<!doctype html>
 <html lang="ja"><title>ログイン中の端末</title>
 <h1>ログイン中の端末</h1><p>日時は協定世界時（UTC）です。</p>
 <ul>${forms.join('')}</ul></html>`);
@@ -57,7 +62,7 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
       return reply(403);
 
     if (route === 'GET /auth/login') {
-      return reply(200, {'Content-Type':'text/html; charset=utf-8'}, `<!doctype html>
+      return reply(200, formHeaders, `<!doctype html>
 <html lang="ja"><title>読書にログイン</title>
 <form method="post">
 <button formaction="/auth/login">今回だけログイン</button>
