@@ -1,3 +1,4 @@
+import { validPositionUpdate } from './position.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import type { oidc } from './oidc.ts';
 
@@ -100,14 +101,15 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
     const book = /^GET \/api\/books\/([a-z][a-z0-9_-]{0,63})\/versions(?:\/([1-9]\d{0,9})\/(?:manifest|chunks\/(0|[1-9]\d{0,9})))?$/.exec(route);
     const memo = /^\/api\/memos\/([a-z][a-z0-9_-]{0,63})\/([1-9]\d{0,9})\/(book|node|edge|term)(?:\/([a-z][a-z0-9_-]{0,63}))?$/.exec(url.pathname);
     const isMemo = memo && ['GET','POST'].includes(request.method);
-    if (!isMemo && !book && route !== 'GET /api/shelf' && !['GET /auth/devices', 'GET /api/session', 'POST /api/logout', 'POST /api/revoke'].includes(route)) return reply(404);
+    const position = /^(?:GET|POST) \/api\/positions\/([a-z][a-z0-9_-]{0,63})\/([1-9]\d{0,9})$/.exec(route);
+    if (!position && !isMemo && !book && route !== 'GET /api/shelf' && !['GET /auth/devices', 'GET /api/session', 'POST /api/logout', 'POST /api/revoke'].includes(route)) return reply(404);
     const value = cookie(request, sessionName);
     if (!value) return reply(401);
     const form = request.headers.get('content-type') === 'application/x-www-form-urlencoded';
     if (request.method === 'POST') {
       const submitted = form ? new URLSearchParams(await request.text()).get('csrf') : request.headers.get('x-csrf-token');
       if (submitted !== hash('csrf:' + value)) return reply(403);
-      if (isMemo && form) return reply(400);
+      if ((isMemo || position) && form) return reply(400);
     }
     if (route === 'POST /api/logout' || route === 'POST /api/revoke') {
       const logout = route === 'POST /api/logout';
@@ -131,7 +133,9 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
       [hash(value), hash(next)])).rows;
     if (!session) return reply(401);
     let response: Response;
-    if (isMemo) {
+    if (position) {
+      response = await positions(db, session, position, request);
+    } else if (isMemo) {
       response = await memos(db, session.owner_id, memo, request);
     } else if (book || route === 'GET /api/shelf') {
       response = await library(db, session.owner_id, book);
@@ -210,4 +214,29 @@ async function memos(db: Database, owner: string, match: RegExpExecArray, reques
         WHERE child.owner_id=$1 AND child.note_id=$2 AND child.base_revision=r.revision)
     ORDER BY revision DESC`, [owner, path]);
   return reply(200, {'Content-Type':'application/json'}, JSON.stringify(rows));
+}
+
+async function positions(db: Database, session: Session, match: RegExpExecArray, request: Request) {
+  const [, book, version] = match;
+  if (Number(version) > 2147483647) return reply(404);
+  const key = [session.owner_id, book, version];
+  const edition = await db.query(`SELECT 1 FROM books JOIN editions USING (book_id)
+    WHERE owner_id=$1 AND book_id=$2 AND version=$3`, key);
+  if (!edition.rows.length) return reply(404);
+  const json = (data: unknown) => reply(200, {'Content-Type':'application/json'}, JSON.stringify(data));
+  if (request.method === 'POST') {
+    const data = await request.json().catch(() => null);
+    if (!validPositionUpdate(data)) return reply(400);
+    const [saved] = (await db.query<{revision: number | null}>(
+      'SELECT save_position($1,$2,$3,$4,$5,$6,$7) AS revision',
+      [...key, session.id, data.update, data.base, JSON.stringify(data.position)])).rows;
+    return saved.revision === null ? reply(409) : json(saved);
+  }
+
+  const [latest] = (await db.query<{revision: number; position: unknown; sameDevice: boolean}>(`SELECT revision, position, device_id=$4 AS "sameDevice"
+    FROM positions WHERE owner_id=$1 AND book_id=$2 AND version=$3
+    ORDER BY revision DESC LIMIT 1`, [...key, session.id])).rows;
+  const {rows: history} = await db.query(`SELECT path FROM events
+    WHERE owner_id=$1 AND book_id=$2 AND version=$3 ORDER BY received_order DESC LIMIT 100`, key);
+  return json({...(latest ?? {revision: 0, position: null, sameDevice: false}), history});
 }

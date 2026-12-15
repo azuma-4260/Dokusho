@@ -1,37 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { PGlite } from "@electric-sql/pglite";
-import { sha256 } from "../cli/source-review.ts";
-import { auth } from "../server/auth.ts";
+import { devices } from "./devices.mjs";
 
 test("別端末で同じメモを編集しても両案を残し、再送で増やさない", async t => {
-  const db = new PGlite();
-  t.after(() => db.close());
-  await db.exec(readFileSync("db/schema.sql", "utf8"));
-  await db.exec(`BEGIN;
-    SET CONSTRAINTS ALL DEFERRED;
-    INSERT INTO owners VALUES ('me','issuer','one'),('other','issuer','two');
-    INSERT INTO books VALUES ('choice','me',1);
-    INSERT INTO editions VALUES ('choice',1,'gzip','digest',1,'review');
-    COMMIT;`);
-  const origin = "https://example.org";
-  const handle = auth(db, origin);
   const path = "/api/memos/choice/1/node/i";
-  async function device(key, owner) {
-    await db.query("INSERT INTO sessions(owner_id,token_hash,remember) VALUES ($1,$2,false)",
-      [owner, sha256(Buffer.from(key))]);
-    const cookie = "__Host-session=" + key;
-    const get = (url = path) => handle(new Request(origin + url, {headers: {cookie}}));
-    const {csrf} = await (await get("/api/session")).json();
-    const post = (data, url = path, token = csrf) => handle(new Request(origin + url, {
-      method: "POST", headers: {cookie, origin, "x-csrf-token": token}, body: JSON.stringify(data),
-    }));
-    return {get, post};
-  }
-  const a = await device("a", "me");
-  const b = await device("b", "me");
-  const other = await device("c", "other");
+  const {a, b, other} = await devices(t, path);
   const edit = (body, base = null) => ({body, base, update: crypto.randomUUID()});
   assert.equal((await a.get()).status, 200);
   assert.equal((await other.get()).status, 404);

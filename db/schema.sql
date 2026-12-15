@@ -144,10 +144,55 @@ CREATE TABLE events (
   entity_id text NOT NULL,
   path jsonb NOT NULL,
   visited_at timestamptz NOT NULL DEFAULT now(),
+  received_order bigint GENERATED ALWAYS AS IDENTITY,
   PRIMARY KEY (owner_id, event_id),
   FOREIGN KEY (owner_id, book_id) REFERENCES books (owner_id, book_id),
   FOREIGN KEY (book_id, version) REFERENCES editions (book_id, version)
 );
+
+CREATE INDEX visit_history ON events (owner_id, book_id, version, received_order DESC);
+
+CREATE TABLE positions (
+  owner_id text,
+  book_id text,
+  version integer,
+  device_id text,
+  revision integer NOT NULL CHECK (revision > 0),
+  event_id text NOT NULL,
+  position jsonb NOT NULL,
+  PRIMARY KEY (owner_id, book_id, version, device_id),
+  UNIQUE (owner_id, book_id, version, revision),
+  FOREIGN KEY (owner_id, event_id) REFERENCES events (owner_id, event_id),
+  FOREIGN KEY (owner_id, book_id) REFERENCES books (owner_id, book_id),
+  FOREIGN KEY (book_id, version) REFERENCES editions (book_id, version)
+);
+
+CREATE FUNCTION save_position(p_owner text, p_book text, p_version integer, p_device text,
+  p_event text, p_base integer, p_position jsonb)
+RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE
+  latest positions%ROWTYPE;
+BEGIN
+  PERFORM FROM editions WHERE book_id=p_book AND version=p_version FOR UPDATE;
+  SELECT * INTO latest FROM positions
+    WHERE owner_id=p_owner AND book_id=p_book AND version=p_version
+    ORDER BY revision DESC LIMIT 1;
+  IF latest.event_id=p_event AND latest.device_id=p_device AND latest.position=p_position THEN
+    RETURN latest.revision;
+  END IF;
+
+  INSERT INTO events (owner_id, event_id, device_id, book_id, version, entity_id, path)
+    VALUES (p_owner,p_event,p_device,p_book,p_version,p_position->'path'->>-1,p_position->'path')
+    ON CONFLICT DO NOTHING;
+  IF NOT FOUND OR p_base <> coalesce(latest.revision,0) THEN
+    RETURN NULL;
+  END IF;
+
+  INSERT INTO positions VALUES (p_owner,p_book,p_version,p_device,p_base+1,p_event,p_position)
+    ON CONFLICT (owner_id,book_id,version,device_id) DO UPDATE
+      SET revision=excluded.revision, event_id=excluded.event_id, position=excluded.position;
+  RETURN p_base+1;
+END $$;
 
 CREATE TABLE edition_chunks (
   book_id text,

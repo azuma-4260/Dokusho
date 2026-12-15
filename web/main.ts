@@ -1,3 +1,4 @@
+import { openPosition } from "./position.ts";
 import { memo } from "./memo.ts";
 import { element, origins, markOrigin, evidence, excerpts, type Evidence } from "./evidence.ts";
 import { reader } from "./reader.ts";
@@ -56,9 +57,10 @@ async function openBook(selected: Book, node?: string) {
       content.textContent = "リンク先の命題が見つかりません。";
       return;
     }
+    const sync = await openPosition(book.id, book.version, innerWidth).catch(() => undefined);
     const overview = document.createElement("details");
     const wide = matchMedia("(min-width: 42rem)").matches;
-    overview.open = wide;
+    overview.open = wide && !sync?.saved;
     overview.append(element("summary", "概要"), element("p", edition.book.overview));
     const details = evidence(edition);
     const toggle = document.createElement("input");
@@ -72,7 +74,7 @@ async function openBook(selected: Book, node?: string) {
       element("p", book.author + " ／ " + book.edition),
       overview,
       memo(book, "book", "書籍のメモ"),
-      reader(edition, details, wide, node),
+      reader(edition, details, wide, node, sync),
       label,
       element("p", "破線は、AIが補った暗黙の前提やAI独自の解釈を示します。"),
       element("h3", "論証"),
