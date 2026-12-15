@@ -7,6 +7,42 @@ CREATE TABLE owners (
   UNIQUE (issuer, subject)
 );
 
+CREATE TABLE login_attempts (
+  token_hash text PRIMARY KEY,
+  state text NOT NULL,
+  nonce text NOT NULL,
+  verifier text NOT NULL,
+  remember boolean NOT NULL,
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '10 minutes'
+);
+
+CREATE TABLE sessions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id text NOT NULL REFERENCES owners ON DELETE CASCADE,
+  token_hash text UNIQUE NOT NULL,
+  remember boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  rotated_at timestamptz NOT NULL DEFAULT now(),
+  last_used timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION revoke_owner_sessions() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM sessions WHERE owner_id = OLD.owner_id;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER revoke_on_identity_change
+  AFTER UPDATE OF issuer, subject ON owners
+  FOR EACH ROW WHEN (OLD.issuer <> NEW.issuer OR OLD.subject <> NEW.subject)
+  EXECUTE FUNCTION revoke_owner_sessions();
+
+CREATE VIEW active_sessions AS
+  SELECT * FROM sessions
+  WHERE last_used > now() - CASE WHEN remember THEN interval '720 hours' ELSE interval '30 minutes' END
+    AND created_at > now() - CASE WHEN remember THEN interval '4320 hours' ELSE interval '8 hours' END;
+
 CREATE TABLE books (
   book_id text PRIMARY KEY,
   owner_id text NOT NULL REFERENCES owners,
