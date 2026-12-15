@@ -11,7 +11,7 @@
     "generate:book-type": "node scripts/book-type.mjs",
     "validate": "node cli/validate-command.ts",
     "import": "node cli/import-command.ts",
-    "build:web": "tsc -p web/tsconfig.build.json && cp web/index.html web/shelf.css work/web/"
+    "build:web": "node scripts/build-web.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
