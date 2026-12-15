@@ -23,10 +23,10 @@ test("承認済みの版だけを一度登録し、移行失敗時と旧版復�
       [owner, sha256(Buffer.from(owner))]);
   }
   const origin = "https://example.org";
-  const handle = auth(db, origin);
-  const get = (path, owner = "me") => handle(new Request(origin + path, {
+  const reader = handle => (path, owner = "me") => handle(new Request(origin + path, {
     headers: owner ? {cookie: "__Host-session=" + owner} : {},
   }));
+  const get = reader(auth(db, origin));
   assert.equal((await get("/api/shelf")).status, 200);
   assert.deepEqual(await (await get("/api/shelf")).json(), []);
   const doc = JSON.parse(readFileSync("examples/sample-book.json", "utf8"));
@@ -46,8 +46,8 @@ test("承認済みの版だけを一度登録し、移行失敗時と旧版復�
       reviews: {codex: checked, claude: checked, antigravity: checked},
     }));
   }
-  const run = (mode = "--commit") =>
-    importBook(db, "me", join(dir, "book.json"), dir, join(dir, "review.json"), mode);
+  const run = (mode = "--commit", limit = 1_000_000_000) =>
+    importBook(db, "me", join(dir, "book.json"), dir, join(dir, "review.json"), mode, limit);
   const state = async () => (await db.query(`
     SELECT current_version, metadata->>'title' AS title,
       (SELECT count(*)::int FROM editions) AS versions FROM books`)).rows;
@@ -123,6 +123,13 @@ test("承認済みの版だけを一度登録し、移行失敗時と旧版復�
   approve();
   const counts = {inherited: 1, oldOnly: 1, pending: 1};
   const preview = await run("--dry-run");
+  const { rows: [{ used }] } = await db.query("SELECT pg_database_size(current_database())::int AS used");
+  const projected = used + preview.compressed_bytes;
+  const hold = Math.floor(projected / 0.85);
+  assert.equal((await run("--dry-run", hold)).capacity.status, "hold");
+  await assert.rejects(run("--commit", hold), /登録保留/);
+  assert.deepEqual(await state(), [{current_version: 2, title: "改訂版", versions: 2}]);
+  assert.deepEqual(await bodies(2, "i"), ["分割前"]);
   assert.deepEqual(preview.migration, counts);
   assert.equal(Object.values(counts).reduce((a,b) => a+b), preview.note_count);
   await db.exec("ALTER TABLE books ADD CONSTRAINT reject_switch CHECK (current_version <> 3)");
@@ -131,7 +138,10 @@ test("承認済みの版だけを一度登録し、移行失敗時と旧版復�
   assert.deepEqual((await db.query("SELECT * FROM note_migrations")).rows, []);
   assert.deepEqual(await bodies(2, "i"), ["分割前"]);
   await db.exec("ALTER TABLE books DROP CONSTRAINT reject_switch");
-  assert.deepEqual((await run()).migration, counts);
+  const registered = await run("--commit", Math.ceil(projected / 0.8));
+  assert.equal(registered.capacity.status, "warning");
+  assert.deepEqual(registered.migration, counts);
+  assert.equal((await run("--commit", 1)).already_registered, true);
   assert.equal((await run()).already_registered, true);
   assert.deepEqual(await bodies(3, "a"), ["案2","案1"]);
   assert.deepEqual(await bodies(3, "i"), []);
@@ -148,4 +158,21 @@ test("承認済みの版だけを一度登録し、移行失敗時と旧版復�
   assert.deepEqual(await bodies(1, "b"), ["初版のみ"]);
   assert.equal((await loadEdition("choice", 2, get)).nodes.find(n => n.id === "i").text,
     original.nodes.find(n => n.id === "i").text);
+
+  await t.test("隔離したDBへ復元し、現行版、全版の本文、メモと保留先を照合する", async t => {
+    const backup = await db.dumpDataDir();
+    const restored = new PGlite({ loadDataDir: backup });
+    t.after(() => restored.close());
+    const read = reader(auth(restored, origin));
+    for (const path of ["/api/shelf", versions, "/api/pending/choice/3",
+      "/api/memos/choice/1/node/b", "/api/memos/choice/2/node/i",
+      "/api/memos/choice/3/node/a", "/api/memos/choice/3/node/second"]) {
+      const response = await read(path);
+      assert.equal(response.status, 200, path);
+      assert.deepEqual(await response.json(), await (await get(path)).json(), path);
+    }
+    for (const version of [1, 2, 3]) {
+      assert.deepEqual(await loadEdition("choice", version, read), await loadEdition("choice", version, get));
+    }
+  });
 });

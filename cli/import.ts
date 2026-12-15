@@ -1,3 +1,4 @@
+import { assessCapacity } from "./capacity.ts";
 import { planMigration } from "./migration.ts";
 import { readFileSync } from "node:fs";
 import { gzipSync, gunzipSync } from "node:zlib";
@@ -21,7 +22,7 @@ async function restore(db: Pick<Client, "query">, id: string, version: number, d
 }
 
 export async function importBook(db: Pick<Client, "query">, owner: string,
-  path: string, dir: string, review: string, mode: "--dry-run" | "--commit") {
+  path: string, dir: string, review: string, mode: "--dry-run" | "--commit", limitBytes: number) {
   const bytes = readFileSync(path);
   const doc: unknown = JSON.parse(bytes.toString("utf8"));
   if (!validateBook(doc)) throw new Error("書籍の形式または参照が不正です。npm run validate で確認してください。");
@@ -37,6 +38,15 @@ export async function importBook(db: Pick<Client, "query">, owner: string,
   try {
     const { rows: [plan] } = await db.query<Plan>("SELECT * FROM plan_import($1,$2,$3,$4)",
       [owner, id, version, digest]);
+    if (mode === "--commit" && !plan.already_registered) {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('dokusho.capacity'), 0)");
+    }
+    const { rows: [usage] } = await db.query<{ bytes: string }>(
+      "SELECT pg_database_size(current_database()) AS bytes");
+    const capacity = assessCapacity(Number(usage.bytes), plan.already_registered ? 0 : compressed.length, limitBytes);
+    if (mode === "--commit" && !plan.already_registered && capacity.status === "hold") {
+      throw new Error(`登録保留。予測使用量が無料枠の85%以上です（${capacity.projected_bytes} / ${limitBytes} バイト）。`);
+    }
     let migration;
     if (plan.previous_version !== null && !plan.already_registered) {
       const {rows: [previous]} = await db.query<{digest: string}>(
@@ -44,7 +54,7 @@ export async function importBook(db: Pick<Client, "query">, owner: string,
       const saved = await restore(db, id, plan.previous_version, previous.digest);
       migration = await planMigration(db, owner, JSON.parse(saved.toString("utf8")), doc);
     }
-    const result = { ...plan, id, version, cover, compressed_bytes: compressed.length,
+    const result = { ...plan, id, version, cover, capacity, compressed_bytes: compressed.length,
       migration: migration?.counts };
     if (mode !== "--commit" || plan.already_registered) {
       await db.query("ROLLBACK");
