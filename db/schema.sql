@@ -123,4 +123,52 @@ CREATE TABLE events (
   FOREIGN KEY (book_id, version) REFERENCES editions (book_id, version)
 );
 
+CREATE TABLE edition_chunks (
+  book_id text,
+  version integer,
+  part integer CHECK (part >= 0),
+  payload bytea NOT NULL,
+  PRIMARY KEY (book_id, version, part),
+  FOREIGN KEY (book_id, version) REFERENCES editions (book_id, version)
+);
+
+CREATE TRIGGER immutable_chunk
+  BEFORE UPDATE OR DELETE ON edition_chunks
+  FOR EACH ROW EXECUTE FUNCTION reject_immutable_change('edition chunks are immutable');
+
+CREATE FUNCTION plan_import(p_owner text, p_book text, p_version integer, p_digest text)
+RETURNS TABLE(previous_version integer, already_registered boolean, note_count integer)
+LANGUAGE plpgsql AS $$
+DECLARE
+  existing_owner text;
+  existing_digest text;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_book, 0));
+  IF NOT EXISTS (SELECT FROM owners WHERE owner_id = p_owner) THEN
+    RAISE EXCEPTION '所有者が登録されていません。';
+  END IF;
+
+  SELECT owner_id, current_version INTO existing_owner, previous_version
+    FROM books WHERE book_id = p_book FOR UPDATE;
+  IF FOUND AND existing_owner <> p_owner THEN
+    RAISE EXCEPTION '書籍の所有者が異なります。';
+  END IF;
+
+  SELECT digest INTO existing_digest FROM editions
+    WHERE book_id = p_book AND version = p_version;
+  already_registered := FOUND;
+  note_count := 0;
+  IF already_registered THEN
+    IF existing_digest IS DISTINCT FROM p_digest THEN
+      RAISE EXCEPTION '同じ版番号で内容が異なります。';
+    END IF;
+  ELSIF p_version < previous_version THEN
+    RAISE EXCEPTION '現行版より古い版番号です。';
+  ELSIF previous_version IS NOT NULL THEN
+    SELECT count(*) INTO note_count FROM notes WHERE book_id = p_book;
+  END IF;
+
+  RETURN NEXT;
+END $$;
+
 COMMIT;
