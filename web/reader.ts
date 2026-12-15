@@ -1,3 +1,4 @@
+import { element, markOrigin, origins, type Evidence } from "./evidence.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 import { tree } from "./tree.ts";
 import { move } from "./viewport.ts";
@@ -9,7 +10,7 @@ function button(label: string, action: () => void) {
   return control;
 }
 
-export function reader(doc: BookDocument, origins: Record<string, string>) {
+export function reader(doc: BookDocument, details: Evidence) {
   const section = document.createElement("section");
   section.className = "reader";
   const trail = document.createElement("nav");
@@ -17,12 +18,33 @@ export function reader(doc: BookDocument, origins: Record<string, string>) {
   tools.className = "tools";
   const frame = document.createElement("div");
   frame.className = "viewport";
-  section.append(trail, tools, frame);
+  const glossary = document.createElement("div");
+  glossary.className = "glossary";
+  const nodes = new Map(doc.nodes.map(node => [node.id, node]));
+  if (doc.terms.length) glossary.append(element("h4", "用語集"));
+  for (const term of doc.terms) {
+    const entry = document.createElement("details");
+    entry.append(element("summary", term.name), element("p", term.definition));
+    for (const id of term.stages) {
+      const node = nodes.get(id)!;
+      const link = button(node.title, () => {
+        focus(id);
+        frame.querySelector<HTMLButtonElement>(".claim")!.focus();
+        frame.scrollIntoView({ block: "nearest" });
+      });
+      markOrigin(link, node.origin);
+      link.append(element("small", origins[node.origin]));
+      entry.append(link);
+    }
+    entry.append(details.cite(term.refs));
+    glossary.append(entry);
+  }
+  section.append(glossary, trail, tools, frame);
 
   function page(id?: string) {
-    const layer = tree(doc, id ? [id] : doc.roots, origins, focus, !!id);
+    const layer = tree(doc, id ? [id] : doc.roots, details, focus, !!id);
     return {
-      layer, title: id ? doc.nodes.find(node => node.id === id)!.title : "全体",
+      layer, title: id ? nodes.get(id)!.title : "全体",
       view: { x: 0, y: 0, scale: 1 },
     };
   }

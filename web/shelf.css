@@ -63,8 +63,8 @@ summary { cursor: pointer; }
   height: 1rem;
   clip-path: polygon(0 44%, 90% 44%, 90% 10%, 100% 50%, 90% 90%, 90% 56%, 0 56%);
 }
-.inference h4 { margin-bottom: .3rem; }
-.inference blockquote { margin: .3rem 0 1rem; border-left: 3px solid #bd7c32; padding-left: 1rem; }
+#detail h4 { margin-bottom: .3rem; }
+#detail blockquote { margin: .3rem 0 1rem; border-left: 3px solid #bd7c32; padding-left: 1rem; }
 @media (max-width: 42rem) {
   .inference summary { grid-template-columns: 1fr; }
   .joint { grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr)); border: none; border-bottom: 2px solid #174844; }
@@ -97,3 +97,13 @@ summary { cursor: pointer; }
 .claim b, .claim small { display: block; color: #174844; }
 .branch .focus { margin-top: .3rem; padding: .2rem .6rem; }
 .viewport button:focus-visible { outline-offset: -3px; }
+
+#detail .supplement { border: 2px dashed #813d31; border-radius: .4rem; }
+.criticism-toggle { display: flex; align-items: center; min-height: 44px; gap: .5rem; cursor: pointer; }
+.criticism-toggle input { width: 1.2rem; height: 1.2rem; margin: 0; }
+.criticism { display: none; }
+.show-criticism .criticism { display: block; }
+#detail aside { border-left: 3px solid #174844; padding-left: 1rem; }
+.glossary summary { line-height: 44px; color: #174844; }
+.glossary button { margin: .2rem; }
+.glossary small { display: block; }
