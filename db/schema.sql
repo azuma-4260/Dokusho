@@ -103,11 +103,37 @@ CREATE TABLE note_revisions (
   body_md text NOT NULL,
   base_revision bigint CHECK (base_revision < revision),
   deleted_at timestamptz,
+  update_id uuid,
+  UNIQUE (owner_id, note_id, update_id),
   PRIMARY KEY (owner_id, note_id, revision),
   FOREIGN KEY (owner_id, note_id) REFERENCES notes (owner_id, note_id),
   FOREIGN KEY (owner_id, note_id, base_revision)
     REFERENCES note_revisions (owner_id, note_id, revision)
 );
+
+CREATE INDEX revision_children ON note_revisions (owner_id, note_id, base_revision);
+
+CREATE FUNCTION append_memo(p_owner text, p_note text, p_book text, p_version integer,
+  p_kind text, p_target text, p_base bigint, p_body text, p_update uuid)
+RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+  previous note_revisions%ROWTYPE;
+BEGIN
+  INSERT INTO notes VALUES (p_owner, p_note, p_book, p_version, p_kind, p_target)
+    ON CONFLICT DO NOTHING;
+  PERFORM FROM notes WHERE owner_id=p_owner AND note_id=p_note FOR UPDATE;
+
+  SELECT * INTO previous FROM note_revisions
+    WHERE owner_id=p_owner AND note_id=p_note AND update_id=p_update;
+  IF FOUND THEN
+    RETURN previous.body_md=p_body AND previous.base_revision IS NOT DISTINCT FROM p_base;
+  END IF;
+
+  INSERT INTO note_revisions (owner_id, note_id, revision, base_revision, body_md, update_id)
+    SELECT p_owner, p_note, coalesce(max(revision),0)+1, p_base, p_body, p_update
+    FROM note_revisions WHERE owner_id=p_owner AND note_id=p_note;
+  RETURN true;
+END $$;
 
 CREATE TABLE events (
   owner_id text,

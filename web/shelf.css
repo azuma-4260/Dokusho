@@ -126,3 +126,8 @@ summary { cursor: pointer; }
   .reader button { transition: background-color .12s; }
 }
 .reader button:is(:hover, :focus-visible) { background-color: #e0eeeb; }
+
+.memo { max-width: 34rem; }
+.memo textarea { box-sizing: border-box; width: 100%; font: inherit; padding: .7rem; }
+.memo button { margin: .25rem; min-height: 44px; }
+.memo a { display: block; padding: .5rem 0; }

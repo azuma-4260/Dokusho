@@ -1,3 +1,4 @@
+import { memo } from "./memo.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 import { element, markOrigin, origins, type Evidence } from "./evidence.ts";
 
@@ -52,7 +53,7 @@ export function reading(
   links("前提", premises);
   links("結論", conclusions);
   links("直下の説明", node.children);
-  article.append(details.cite(node.refs), details.annotations(id));
+  article.append(details.cite(node.refs), details.annotations(id), memo(doc.book, `node/${id}`, "命題のメモ"));
   links("全体の入口", doc.roots.filter(root => root !== id));
   return article;
 }

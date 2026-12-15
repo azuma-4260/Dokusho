@@ -1,3 +1,4 @@
+import { memo } from "./memo.ts";
 import { element, origins, markOrigin, evidence, excerpts, type Evidence } from "./evidence.ts";
 import { reader } from "./reader.ts";
 import { inferences } from "./inferences.ts";
@@ -13,7 +14,7 @@ const books = document.querySelector("#books")!;
 const dialog = document.querySelector("dialog")!;
 const detail = document.querySelector("#detail")!;
 
-function inferenceView({ edge, parents, target, sources, joint }: ReturnType<typeof inferences>[number], details: Evidence) {
+function inferenceView({ edge, parents, target, sources, joint }: ReturnType<typeof inferences>[number], details: Evidence, book: Book) {
   const row = element("details", "");
   row.className = "inference";
   const summary = element("summary", "");
@@ -37,18 +38,24 @@ function inferenceView({ edge, parents, target, sources, joint }: ReturnType<typ
   premises.append(...parents.map(claim));
   summary.append(premises, arrow, claim(target));
   row.append(summary, element("h4", "接続理由"), element("p", edge.reason),
-    excerpts(sources), details.annotations(edge.id));
+    excerpts(sources), details.annotations(edge.id), memo(book, `edge/${edge.id}`, "接続のメモ"));
   return row;
 }
 
-async function openBook(book: Book) {
-  document.querySelector("#title")!.textContent = book.title;
+async function openBook(selected: Book, node?: string) {
+  document.querySelector("#title")!.textContent = selected.title;
   const content = document.createElement("div");
   content.textContent = "読み込み中…";
   detail.replaceChildren(content);
   dialog.showModal();
   try {
-    const edition = await loadEdition(book.id, book.version);
+    const edition: BookDocument = await loadEdition(selected.id, selected.version);
+    const {book} = edition;
+    if (content.isConnected) document.querySelector("#title")!.textContent = book.title;
+    if (node && !edition.nodes.some(item => item.id === node)) {
+      content.textContent = "リンク先の命題が見つかりません。";
+      return;
+    }
     const overview = document.createElement("details");
     const wide = matchMedia("(min-width: 42rem)").matches;
     overview.open = wide;
@@ -64,12 +71,13 @@ async function openBook(book: Book) {
     content.replaceChildren(
       element("p", book.author + " ／ " + book.edition),
       overview,
-      reader(edition, details, wide),
+      memo(book, "book", "書籍のメモ"),
+      reader(edition, details, wide, node),
       label,
       element("p", "破線は、AIが補った暗黙の前提やAI独自の解釈を示します。"),
       element("h3", "論証"),
       element("p", "AND は、複数の前提を一緒に使うことを示します。矢印を選ぶと接続理由と出典が開きます。"),
-      ...inferences(edition).map(row => inferenceView(row, details)),
+      ...inferences(edition).map(row => inferenceView(row, details, book)),
     );
   } catch {
     content.textContent = "この版を読み込めませんでした。閉じてもう一度お試しください。";
@@ -104,6 +112,14 @@ async function start() {
     query.disabled = false;
     query.oninput = render;
     render();
+    const params = new URLSearchParams(location.search);
+    if (params.has("book")) {
+      const book = search("").find(item => item.id === params.get("book"));
+      const version = Number(params.get("version"));
+      if (book && Number.isSafeInteger(version) && version > 0) {
+        await openBook({...book, version}, params.get("node") || undefined);
+      } else status.textContent = "リンク先の書籍が見つかりません。";
+    }
   } catch {
     status.textContent = "本棚を読み込めませんでした。";
     retry.hidden = false;
