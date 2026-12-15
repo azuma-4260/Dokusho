@@ -19,7 +19,7 @@ function cookie(request: Request, name: string) {
     .find(s => s.startsWith(name + '='))?.slice(name.length + 1);
 }
 
-function reply(status: number, headers: Record<string, string> = {}, body: string | null = null) {
+function reply(status: number, headers: Record<string, string> = {}, body: BodyInit | null = null) {
   return new Response(body, { status, headers: {
     'Cache-Control': 'private, no-store',
     'Referrer-Policy': 'no-referrer',
@@ -97,7 +97,8 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
       return response;
     }
 
-    if (!['GET /auth/devices', 'GET /api/session', 'POST /api/logout', 'POST /api/revoke'].includes(route)) return reply(404);
+    const book = /^GET \/api\/books\/([a-z][a-z0-9_-]{0,63})\/versions(?:\/([1-9]\d{0,9})\/(?:manifest|chunks\/(0|[1-9]\d{0,9})))?$/.exec(route);
+    if (!book && route !== 'GET /api/shelf' && !['GET /auth/devices', 'GET /api/session', 'POST /api/logout', 'POST /api/revoke'].includes(route)) return reply(404);
     const value = cookie(request, sessionName);
     if (!value) return reply(401);
     if (request.method === 'POST') {
@@ -124,18 +125,51 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
       floor(extract(epoch FROM created_at + interval '4320 hours' - now()))::int AS remaining`,
       [hash(value), hash(next)])).rows;
     if (!session) return reply(401);
-    const devices = (await db.query<Device>(`SELECT id, remember, created_at, last_used
-      FROM active_sessions WHERE owner_id=$1 ORDER BY created_at DESC`, [session.owner_id])).rows;
-    const csrf = hash('csrf:' + (session.rotated ? next : value));
-    const response = route === 'GET /auth/devices'
-      ? devicePage(devices, session.id, csrf)
-      : reply(200, {'Content-Type':'application/json'}, JSON.stringify({
-          id: session.id, ownerId: session.owner_id, remember: session.remember, devices, csrf,
-        }));
+    let response: Response;
+    if (book || route === 'GET /api/shelf') {
+      response = await library(db, session.owner_id, book);
+    } else {
+      const devices = (await db.query<Device>(`SELECT id, remember, created_at, last_used
+        FROM active_sessions WHERE owner_id=$1 ORDER BY created_at DESC`, [session.owner_id])).rows;
+      const csrf = hash('csrf:' + (session.rotated ? next : value));
+      response = route === 'GET /auth/devices'
+        ? devicePage(devices, session.id, csrf)
+        : reply(200, {'Content-Type':'application/json'}, JSON.stringify({
+            id: session.id, ownerId: session.owner_id, remember: session.remember, devices, csrf,
+          }));
+    }
     if (session.rotated) {
       response.headers.set('Set-Cookie', sessionName + '=' + next + flags +
         '; Max-Age=' + Math.min(session.remaining, 2592000));
     }
     return response;
   };
+}
+
+async function library(db: Database, owner: string, book: RegExpExecArray | null) {
+  const json = (data: unknown) => reply(200, {'Content-Type':'application/json'}, JSON.stringify(data));
+  if (!book) {
+    const {rows} = await db.query<{metadata: unknown}>(
+      'SELECT metadata FROM books WHERE owner_id=$1 ORDER BY book_id', [owner]);
+    return json(rows.map(row => row.metadata));
+  }
+
+  const [, id, version, part] = book;
+  if (!version) {
+    const {rows} = await db.query<{version: number}>(`SELECT version FROM books JOIN editions USING (book_id)
+      WHERE owner_id=$1 AND book_id=$2 ORDER BY version DESC`, [owner, id]);
+    return rows.length ? json(rows.map(row => row.version)) : reply(404);
+  }
+  if (Number(version) > 2147483647 || Number(part) > 2147483647) return reply(404);
+  if (part !== undefined) {
+    const [chunk] = (await db.query<{payload: Uint8Array}>(`SELECT payload FROM books JOIN edition_chunks USING (book_id)
+      WHERE owner_id=$1 AND book_id=$2 AND version=$3 AND part=$4`, [owner, id, version, part])).rows;
+    return chunk ? reply(200, {'Content-Type':'application/octet-stream'}, new Uint8Array(chunk.payload)) : reply(404);
+  }
+  const [edition] = (await db.query<{digest: string; compressedBytes: number; parts: number}>(`
+    SELECT digest, compressed_bytes::float8 AS "compressedBytes",
+      (SELECT count(*)::int FROM edition_chunks c WHERE c.book_id=e.book_id AND c.version=e.version) AS parts
+    FROM books JOIN editions e USING (book_id)
+    WHERE owner_id=$1 AND book_id=$2 AND version=$3`, [owner, id, version])).rows;
+  return edition ? json(edition) : reply(404);
 }
