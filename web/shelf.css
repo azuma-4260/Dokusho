@@ -1,0 +1,38 @@
+body {
+  margin: auto;
+  max-width: 68rem;
+  padding: 2rem 5%;
+  background: #faf8f2;
+  color: #262b29;
+  font: 1rem/1.7 system-ui, sans-serif;
+}
+header, h1, h2, #books button { font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; }
+header { letter-spacing: .4em; border-bottom: 1px solid #bbb6a9; padding-bottom: .8rem; }
+label, #status { font-size: .85rem; }
+input, button { font: inherit; color: inherit; padding: .5rem .8rem; }
+input { display: block; width: min(100%, 32rem); margin-top: .5rem; border: 1px solid #998; }
+button { cursor: pointer; }
+#books { display: grid; gap: 2rem 1rem; grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); }
+#books button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  gap: .8rem;
+  aspect-ratio: 2/3;
+  width: 100%;
+  padding: 1.2rem .9rem;
+  background: linear-gradient(90deg, #0002, transparent 6%, #0002 7%, transparent 8%), #174844;
+  color: #fff9e8;
+  border: none;
+  box-shadow: 2px 5px 9px #271a1026;
+  overflow-wrap: anywhere;
+}
+#books button:nth-child(3n+2) { background-color: #813d31; }
+#books button:nth-child(3n) { background-color: #303d55; }
+#books button:hover, button:focus-visible { outline: 3px solid #bd7c32; outline-offset: 4px; }
+strong { text-wrap: balance; font-size: 1.25rem; line-height: 1.5; border-block: 1px solid #e2c798; padding-block: .6rem; }
+img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #faf8f2; }
+dialog { width: min(32rem, 80%); border: none; overflow-wrap: anywhere; }
+dialog::backdrop { background: #13242388; }
