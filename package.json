@@ -7,11 +7,12 @@
   },
   "scripts": {
     "typecheck": "node scripts/book-type.mjs --check && tsc -p cli && tsc -p web",
-    "test": "node --test \"cli/**/*.test.ts\" \"web/**/*.test.ts\"",
+    "test": "node --test db/schema.test.mjs \"cli/**/*.test.ts\" \"web/**/*.test.ts\"",
     "generate:book-type": "node scripts/book-type.mjs",
     "validate": "node cli/validate-command.ts"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@types/node": "24.1.0",
     "json-schema-to-typescript": "^16.0.0",
     "typescript": "5.9.3"

@@ -1,0 +1,90 @@
+BEGIN;
+
+CREATE TABLE owners (
+  owner_id text PRIMARY KEY,
+  issuer text NOT NULL,
+  subject text NOT NULL,
+  UNIQUE (issuer, subject)
+);
+
+CREATE TABLE books (
+  book_id text PRIMARY KEY,
+  owner_id text NOT NULL REFERENCES owners,
+  current_version integer NOT NULL,
+  metadata jsonb NOT NULL DEFAULT '{}',
+  normalized_search text NOT NULL DEFAULT '',
+  cover_key text,
+  UNIQUE (owner_id, book_id)
+);
+
+CREATE TABLE editions (
+  book_id text REFERENCES books,
+  version integer CHECK (version > 0),
+  format text NOT NULL,
+  digest text NOT NULL,
+  compressed_bytes bigint NOT NULL CHECK (compressed_bytes >= 0),
+  review_digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (book_id, version)
+);
+
+ALTER TABLE books ADD CONSTRAINT books_current_edition
+  FOREIGN KEY (book_id, current_version) REFERENCES editions (book_id, version)
+  DEFERRABLE INITIALLY IMMEDIATE;
+
+CREATE FUNCTION reject_immutable_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION '%', TG_ARGV[0] USING ERRCODE = '23514';
+END $$;
+
+CREATE TRIGGER immutable_edition
+  BEFORE UPDATE OR DELETE ON editions
+  FOR EACH ROW EXECUTE FUNCTION reject_immutable_change('editions are immutable');
+
+CREATE TRIGGER immutable_book_owner
+  BEFORE UPDATE OF owner_id ON books
+  FOR EACH ROW WHEN (OLD.owner_id IS DISTINCT FROM NEW.owner_id)
+  EXECUTE FUNCTION reject_immutable_change('book owner is immutable');
+
+CREATE TABLE notes (
+  owner_id text,
+  note_id text,
+  book_id text NOT NULL,
+  version integer NOT NULL,
+  target_kind text NOT NULL CHECK (target_kind IN ('book', 'node', 'edge', 'term')),
+  target_id text,
+  CHECK (target_kind = 'book' OR target_id IS NOT NULL),
+  PRIMARY KEY (owner_id, note_id),
+  FOREIGN KEY (owner_id, book_id) REFERENCES books (owner_id, book_id),
+  FOREIGN KEY (book_id, version) REFERENCES editions (book_id, version)
+);
+
+CREATE TABLE note_revisions (
+  owner_id text,
+  note_id text,
+  revision bigint CHECK (revision > 0),
+  body_md text NOT NULL,
+  base_revision bigint CHECK (base_revision < revision),
+  deleted_at timestamptz,
+  PRIMARY KEY (owner_id, note_id, revision),
+  FOREIGN KEY (owner_id, note_id) REFERENCES notes (owner_id, note_id),
+  FOREIGN KEY (owner_id, note_id, base_revision)
+    REFERENCES note_revisions (owner_id, note_id, revision)
+);
+
+CREATE TABLE events (
+  owner_id text,
+  event_id text,
+  device_id text NOT NULL,
+  book_id text NOT NULL,
+  version integer NOT NULL,
+  entity_id text NOT NULL,
+  path jsonb NOT NULL,
+  visited_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner_id, event_id),
+  FOREIGN KEY (owner_id, book_id) REFERENCES books (owner_id, book_id),
+  FOREIGN KEY (book_id, version) REFERENCES editions (book_id, version)
+);
+
+COMMIT;
