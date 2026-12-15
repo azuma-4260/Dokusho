@@ -50,7 +50,8 @@ async function openBook(book: Book) {
   try {
     const edition = await loadEdition(book.id, book.version);
     const overview = document.createElement("details");
-    overview.open = matchMedia("(min-width: 42rem)").matches;
+    const wide = matchMedia("(min-width: 42rem)").matches;
+    overview.open = wide;
     overview.append(element("summary", "概要"), element("p", edition.book.overview));
     const details = evidence(edition);
     const toggle = document.createElement("input");
@@ -59,15 +60,13 @@ async function openBook(book: Book) {
     const label = document.createElement("label");
     label.className = "criticism-toggle";
     label.append(toggle, "AIの批判を表示");
+    overview.append(element("h3", "中心命題"), element("p", edition.book.thesis));
     content.replaceChildren(
       element("p", book.author + " ／ " + book.edition),
       overview,
-      element("h3", "中心命題"),
-      element("p", edition.book.thesis),
-      element("h3", "命題の展開"),
-      element("p", "破線は、AIが補った暗黙の前提やAI独自の解釈を示します。"),
+      reader(edition, details, wide),
       label,
-      reader(edition, details),
+      element("p", "破線は、AIが補った暗黙の前提やAI独自の解釈を示します。"),
       element("h3", "論証"),
       element("p", "AND は、複数の前提を一緒に使うことを示します。矢印を選ぶと接続理由と出典が開きます。"),
       ...inferences(edition).map(row => inferenceView(row, details)),

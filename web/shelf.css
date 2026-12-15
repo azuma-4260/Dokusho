@@ -96,7 +96,6 @@ summary { cursor: pointer; }
 .branch .claim { width: 100%; text-align: left; background: #edf3f1; border: none; }
 .claim b, .claim small { display: block; color: #174844; }
 .branch .focus { margin-top: .3rem; padding: .2rem .6rem; }
-.viewport button:focus-visible { outline-offset: -3px; }
 
 #detail .supplement { border: 2px dashed #813d31; border-radius: .4rem; }
 .criticism-toggle { display: flex; align-items: center; min-height: 44px; gap: .5rem; cursor: pointer; }
@@ -107,3 +106,23 @@ summary { cursor: pointer; }
 .glossary summary { line-height: 44px; color: #174844; }
 .glossary button { margin: .2rem; }
 .glossary small { display: block; }
+
+#detail :is(summary, button) { min-height: 44px; }
+#detail :focus-visible { outline: 3px solid #174844; outline-offset: 2px; }
+#detail .viewport :focus-visible { outline-offset: -3px; }
+.reader button { overflow-wrap: anywhere; max-width: 100%; }
+.reader .branch button + button { margin: .35rem .35rem 0 0; }
+.reader article {
+  margin-block: .6rem;
+  padding: 1rem;
+  border: 1px solid #b1c7c2;
+  border-radius: .6rem;
+  background: #faf8f2;
+  font-family: "Yu Mincho", "Hiragino Mincho ProN", serif;
+}
+.reader article h3 { margin: 0; color: #174844; }
+.reader article button { margin: .2rem .3rem .2rem 0; text-align: left; }
+@media (prefers-reduced-motion: no-preference) {
+  .reader button { transition: background-color .12s; }
+}
+.reader button:is(:hover, :focus-visible) { background-color: #e0eeeb; }
