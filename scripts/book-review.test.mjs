@@ -1,0 +1,1127 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { fixture } from "../.agents/skills/book-review/scripts/fixture.mjs";
+import { read, save } from "../.agents/skills/book-review/scripts/jobs.mjs";
+
+test("Codexなしで担当を交代し、完了した作業を保ったまま再開する", (t) => {
+  const cwd = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = cwd + "/books/20261216_架空/work/demo/v1/reviews/";
+  function run(...args) {
+    const r = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("book-review.mjs", import.meta.url)),
+        "架空",
+        ...args,
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
+      },
+    );
+    assert.doesNotMatch(r.stdout + r.stderr, /寒さ|青い種/);
+    return r;
+  }
+  assert.equal(run().status, 0);
+  const dir = cwd + "/" + read(root + "status.json").dir + "/";
+  const tasks = () => read(dir + "progress.json").tasks;
+  const service = {
+    authorized: true,
+    available: true,
+    version: "1",
+    destination: "fixture",
+  };
+  const roster = { codex: service, claude: service, antigravity: service };
+  save(dir + "availability.json", roster);
+  const invoke = (cli, role, ...args) =>
+    run("--cli", cli, "--role", role, ...args);
+  const consent = ["--consent", "本人が架空の試験で代替に同意"];
+  for (const cli of ["claude", "agy"])
+    writeFileSync(
+      cwd + "/" + cli,
+      `#!${process.execPath}
+const fs=require('fs'), args=process.argv.slice(2);
+if(args.includes('--version')){console.log("1");process.exit()}
+fs.appendFileSync(${JSON.stringify(cwd + "/calls")},'x');
+const files=fs.readdirSync('.');
+const a=files.includes('source.json');
+if(a===files.includes('graph.json'))process.exit(3);
+if(a && !files.some(x=>x.endsWith('.png')))process.exit(4);
+const t=JSON.parse(fs.readFileSync('task.json'));
+const result=JSON.stringify({completed:true,summary:"架空",blocks:t.blocks,ids:t.ids,
+claims:Object.fromEntries(t.blocks.map(b=>[b,'主張'])),answers:['a','b','c','d']});
+if(args.includes('--log-file')){
+fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
+console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:result}}));
+}else console.log(JSON.stringify({session_id:t.input,modelUsage:{fixture:{}},result,is_error:false}));
+`,
+      { mode: 0o700 },
+    );
+  assert.notEqual(invoke("claude", "extract").status, 0);
+  save(dir + "availability.json", {
+    ...roster,
+    claude: { ...service, authorized: false },
+  });
+  assert.notEqual(invoke("claude", "extract", ...consent).status, 0);
+  assert.ok(!existsSync(cwd + "/calls"));
+  save(dir + "availability.json", roster);
+  assert.equal(invoke("claude", "extract", ...consent).status, 0);
+  const original = tasks()[0].output;
+  assert.ok(original);
+  assert.equal(read(dir + tasks()[0].file).cli, "claude");
+  assert.equal(invoke("agy", "reading").status, 0);
+  assert.equal(read(dir + tasks()[1].file).model, "fixture-agy");
+  assert.equal(tasks()[0].output, original);
+  assert.equal(tasks().filter((x) => x.output).length, 2);
+  assert.equal(readFileSync(cwd + "/calls", "utf8"), "xx");
+});
+
+for (const mode of [[], ["--lean"]])
+  test(
+    mode.join("") +
+      "後半の照合から修正・再検査を経て登録可までCodexなしで完走し、混在を拒否する",
+    (t) => {
+      const cwd = fixture();
+      t.after(() => rmSync(cwd, { recursive: true, force: true }));
+      const base = cwd + "/books/20261216_架空/";
+      const work = base + "work/demo/v1/";
+      const root = work + "reviews/";
+      const run = (...args) =>
+        spawnSync(
+          process.execPath,
+          [
+            fileURLToPath(new URL("book-review.mjs", import.meta.url)),
+            "架空",
+            ...mode,
+            ...args,
+          ],
+          {
+            cwd,
+            encoding: "utf8",
+            env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
+          },
+        );
+      assert.equal(run().status, 0);
+      const status = () => read(root + "status.json");
+      const dir = cwd + "/" + status().dir + "/";
+      const progress = () => read(dir + "progress.json");
+      const service = {
+        authorized: true,
+        available: true,
+        version: "1",
+        destination: "fixture",
+      };
+      save(dir + "availability.json", {
+        codex: { ...service, available: false },
+        claude: service,
+        antigravity: service,
+      });
+      for (const cli of ["claude", "agy"])
+        writeFileSync(
+          cwd + "/" + cli,
+          `#!${process.execPath}
+const fs=require('fs'), args=process.argv.slice(2);
+if(args.includes('--version')){console.log("1");process.exit()}
+const t=JSON.parse(fs.readFileSync('task.json'));
+const body={completed:true,summary:"架空",blocks:t.blocks,ids:t.ids};
+if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
+else if(t.role==='reading') body.answers=['1','2','3','4'];
+else {
+  body.sourceChecked=true;
+  body.mainArgumentsChecked=true;
+  body.unchecked=[];
+  body.findings=t.role==='codex'&&t.chapter==='c0'&&!fs.existsSync(${JSON.stringify(cwd + "/fixed")})
+    ? [{id:'A-c0-1',severity:'major',target:'n0',blocks:['c0.s01.p01.b01'],finding:'見出し不足',evidence:'寒さに強い',fix:'耐寒性へ修正',retest:'見出しを照合'}]
+    : [];
+  if(t.role==='reader'&&t.chapter!=='cross'){
+    body.grades=['正確','正確','原著に例なし','正確'];
+    body.misattributed=0;
+  }
+  if(t.recheck){
+    body.retests=t.recheck.map(id=>({id,method:'原文照合',result:'修正済み',passed:true}));
+  }
+}
+if(t.quotes && t.role==='claude' && t.chapter!=='cross'){
+  if(!t.extraContext.length){
+    console.log(JSON.stringify({session_id:t.input,modelUsage:{fixture:{}},result:JSON.stringify({completed:false,needBlocks:['c0.s01.p01.b01']}),is_error:false}));
+    process.exit();
+  }
+  if(!fs.readFileSync('blocks.jsonl','utf8').includes('c1.s01.p01.b01'))process.exit(4);
+}
+const wrapped='以下が照合結果です。\\n\`\`\`json\\n'+JSON.stringify(body)+'\\n\`\`\`\\n以上です。';
+if(args.includes('--log-file')){
+  fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
+  console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:wrapped}}));
+}else{
+  console.log(JSON.stringify({session_id:t.input,modelUsage:{'fixture-claude':{}},result:wrapped,is_error:false}));
+}
+`,
+          { mode: 0o700 },
+        );
+      const consent = ["--consent", "本人が代替に同意-1"];
+      const drive = (onlyRoles = null) => {
+        for (let guard = 0; guard < 40; guard++) {
+          const p = progress();
+          const next = p.tasks.find(
+            (x) =>
+              p.missing.includes(x.file) &&
+              (!onlyRoles || onlyRoles.includes(x.role)),
+          );
+          if (!next) break;
+          const cli =
+            next.role === "antigravity" ||
+            next.role === "reading" ||
+            next.role === "reader"
+              ? "agy"
+              : "claude";
+          const extra = ["extract", "codex"].includes(next.role) ? consent : [];
+          let res = run("--cli", cli, "--role", next.role, ...extra);
+          if (
+            mode.length &&
+            next.role === "claude" &&
+            next.chapter !== "cross"
+          ) {
+            assert.equal(res.status, 1);
+            assert.match(res.stderr, /追加原文/);
+            assert.ok(progress().missing.includes(next.file));
+            res = run("--cli", cli, "--role", next.role, ...extra);
+          }
+          assert.equal(res.status, 0, res.stderr + res.stdout);
+        }
+      };
+      drive(["extract", "reading"]);
+      assert.equal(status().state, "独立レビュー実施中");
+      assert.equal(
+        run("--cli", "claude", "--role", "codex", ...consent).status,
+        0,
+      );
+      assert.notEqual(
+        run("--cli", "agy", "--role", "codex", ...consent).status,
+        0,
+      );
+      assert.notEqual(
+        run("--cli", "claude", "--role", "codex", "--consent", "別の同意")
+          .status,
+        0,
+      );
+      drive();
+      assert.equal(status().state, "修正・再検査待ち");
+      const book = read(work + "book.json");
+      book.nodes[0].title = "耐寒性";
+      const coverage = readFileSync(work + "coverage.jsonl", "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      save(dir + "r0/decision.json", {
+        key: status().key,
+        editor: "editor-r0",
+        rationale: "原文に照らして見出しを修正",
+        sourceChecked: true,
+        warningsChecked: true,
+        mappingChecked: true,
+        unresolved: [],
+        items: [
+          {
+            id: "A-c0-1",
+            severity: "major",
+            action: "accept",
+            reason: "原文の要点に合わせる",
+            diff: "種 -> 耐寒性",
+            affected: ["n0", "n1", "e"],
+          },
+        ],
+        next: { book, coverage },
+      });
+      writeFileSync(cwd + "/fixed", "1");
+      assert.equal(run().status, 0);
+      assert.equal(status().state, "機械検証済み・独立レビュー実施中");
+      drive();
+      assert.equal(status().state, "修正・再検査待ち");
+      save(dir + "r1/decision.json", {
+        key: status().key,
+        editor: "editor-r1",
+        rationale: "再検査で指摘なし",
+        sourceChecked: true,
+        warningsChecked: true,
+        mappingChecked: true,
+        unresolved: [],
+        items: [],
+      });
+      assert.equal(run().status, 0);
+      assert.equal(status().state, "登録可");
+      assert.ok(existsSync(base + "review-ready.json"));
+      assert.ok(existsSync(root + "approval.json"));
+    },
+  );
+
+test("隔離オプション、環境変数除去、--effort指定、検証失敗時のavailability.json復元", (t) => {
+  const cwd = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = cwd + "/books/20261216_架空/work/demo/v1/reviews/";
+  const run = (extraEnv, ...args) =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("book-review.mjs", import.meta.url)),
+        "架空",
+        ...args,
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: cwd + ":/usr/bin:/bin",
+          CLAUDECODE: "1",
+          ANTIGRAVITY_AGENT: "1",
+          ANTIGRAVITY_CONVERSATION_ID: "parent-conv",
+          ANTIGRAVITY_ROOT_CONVERSATION_ID: "parent-root",
+          ANTIGRAVITY_TRAJECTORY_ID: "parent-traj",
+          ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:9999",
+          ANTIGRAVITY_CSRF_TOKEN: "secret-token",
+          ANTIGRAVITY_PROJECT_ID: "parent-proj",
+          ANTIGRAVITY_SOURCE_METADATA: "parent-meta",
+          ...extraEnv,
+        },
+      },
+    );
+  assert.equal(run({}).status, 0);
+  const dir = cwd + "/" + read(root + "status.json").dir + "/";
+  const service = {
+    authorized: true,
+    available: true,
+    version: "1",
+    destination: "fixture",
+  };
+  const initialRoster = {
+    codex: service,
+    claude: service,
+    antigravity: service,
+  };
+  save(dir + "availability.json", initialRoster);
+  for (const cli of ["claude", "agy"])
+    writeFileSync(
+      cwd + "/" + cli,
+      `#!${process.execPath}
+const fs=require('fs'), args=process.argv.slice(2);
+if(args.includes('--version')){console.log("1");process.exit()}
+fs.appendFileSync(${JSON.stringify(cwd + "/invocations.jsonl")}, JSON.stringify({
+  cli:${JSON.stringify(cli)},
+  args,
+  leaked: Object.keys(process.env).filter(k=>k==='CLAUDECODE'||/^ANTIGRAVITY_(AGENT|CONVERSATION_ID|ROOT_CONVERSATION_ID|TRAJECTORY_ID|LS_ADDRESS|CSRF_TOKEN|PROJECT_ID|SOURCE_METADATA)$/.test(k))
+})+'\\n');
+const t=JSON.parse(fs.readFileSync('task.json'));
+const fail=fs.existsSync(${JSON.stringify(cwd + "/bad-result")});
+const body=fail
+  ? {completed:true,summary:"不正",blocks:t.blocks,ids:t.ids,sourceChecked:false,mainArgumentsChecked:true,unchecked:[],findings:[]}
+  : {completed:true,summary:"架空",blocks:t.blocks,ids:t.ids,claims:Object.fromEntries(t.blocks.map(b=>[b,'主張'])),answers:['1','2','3','4']};
+const text=JSON.stringify(body);
+if(args.includes('--log-file')){
+  fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
+  console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:text}}));
+}else{
+  console.log(JSON.stringify({session_id:t.input,modelUsage:{fixture:{}},result:text,is_error:false}));
+}
+`,
+      { mode: 0o700 },
+    );
+  assert.notEqual(
+    run({}, "--cli", "agy", "--role", "reading", "--effort", "invalid").status,
+    0,
+  );
+  assert.notEqual(
+    run({}, "--cli", "claude", "--role", "reading", "--effort", "none").status,
+    0,
+  );
+  assert.equal(
+    run(
+      {},
+      "--cli",
+      "claude",
+      "--role",
+      "extract",
+      "--consent",
+      "同意",
+      "--effort",
+      "medium",
+    ).status,
+    0,
+  );
+  assert.equal(run({}, "--cli", "agy", "--role", "reading").status, 0);
+  assert.equal(
+    run({}, "--cli", "agy", "--role", "reading", "--effort", "high").status,
+    0,
+  );
+  assert.equal(
+    run({}, "--cli", "claude", "--role", "extract", "--consent", "同意").status,
+    0,
+  );
+  const invocations = readFileSync(cwd + "/invocations.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(invocations.length, 4);
+  for (const inv of invocations) assert.deepEqual(inv.leaked, []);
+  assert.ok(invocations[0].args.includes("--restricted"));
+  assert.equal(
+    invocations[0].args[invocations[0].args.indexOf("--effort") + 1],
+    "medium",
+  );
+  assert.ok(!invocations[1].args.includes("--effort"));
+  assert.equal(
+    invocations[2].args[invocations[2].args.indexOf("--effort") + 1],
+    "high",
+  );
+  assert.ok(!invocations[3].args.includes("--effort"));
+
+  writeFileSync(cwd + "/bad-result", "1");
+  const beforeRoster = read(dir + "availability.json");
+  assert.notEqual(
+    run({}, "--cli", "claude", "--role", "codex", "--consent", "同意").status,
+    0,
+  );
+  assert.deepEqual(read(dir + "availability.json"), beforeRoster);
+});
+
+test("照合用の一時入力は原本と同一データを保ちつつ行数を抑え、全件確認を指示する", (t) => {
+  const cwd = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = cwd + "/books/20261216_架空/work/demo/v1/reviews/";
+  const run = (...args) =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("book-review.mjs", import.meta.url)),
+        "架空",
+        ...args,
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
+      },
+    );
+  assert.equal(run().status, 0);
+  const status = () => read(root + "status.json");
+  const dir = cwd + "/" + status().dir + "/";
+  const service = {
+    authorized: true,
+    available: true,
+    version: "1",
+    destination: "fixture",
+  };
+  save(dir + "availability.json", {
+    codex: { ...service, available: false },
+    claude: service,
+    antigravity: service,
+  });
+  for (const cli of ["claude", "agy"])
+    writeFileSync(
+      cwd + "/" + cli,
+      `#!${process.execPath}
+const fs=require('fs'), args=process.argv.slice(2);
+if(args.includes('--version')){console.log("1");process.exit()}
+const t=JSON.parse(fs.readFileSync('task.json','utf8'));
+const prompt=args[args.indexOf('-p')+1];
+const record={
+  role:t.role,
+  chapter:t.chapter,
+  taskLines:fs.readFileSync('task.json','utf8').trim().split('\\n').length,
+  bookLines:fs.existsSync('book.json')?fs.readFileSync('book.json','utf8').trim().split('\\n').length:null,
+  bookParsed:fs.existsSync('book.json')?JSON.parse(fs.readFileSync('book.json','utf8')):null,
+  prompt,
+};
+fs.appendFileSync(${JSON.stringify(cwd + "/inspected.jsonl")}, JSON.stringify(record)+'\\n');
+const body={completed:true,summary:"架空",blocks:t.blocks,ids:t.ids};
+if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
+else if(t.role==='reading') body.answers=['1','2','3','4'];
+else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.findings=[]; }
+const text=JSON.stringify(body);
+if(args.includes('--log-file')){
+  fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
+  console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:text}}));
+}else{
+  console.log(JSON.stringify({session_id:t.input,modelUsage:{fixture:{}},result:text,is_error:false}));
+}
+`,
+      { mode: 0o700 },
+    );
+  const consent = ["--consent", "本人が代替に同意"];
+  while (status().state !== "独立レビュー実施中") {
+    const p = read(dir + "progress.json");
+    const next = p.tasks.find((x) => p.missing.includes(x.file));
+    const cli = next.role === "extract" ? "agy" : "claude";
+    const extra = next.role === "extract" ? consent : [];
+    assert.equal(run("--cli", cli, "--role", next.role, ...extra).status, 0);
+  }
+  assert.equal(run("--cli", "agy", "--role", "codex", ...consent).status, 0);
+  assert.equal(run("--cli", "agy", "--role", "codex", ...consent).status, 0);
+  assert.equal(run("--cli", "agy", "--role", "codex", ...consent).status, 0);
+  const records = readFileSync(cwd + "/inspected.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const codexCross = records.find(
+    (r) => r.role === "codex" && r.chapter === "cross",
+  );
+  const originalBook = read(cwd + "/" + status().round + "/book.json");
+  const originalBookLines = readFileSync(
+    cwd + "/" + status().round + "/book.json",
+    "utf8",
+  )
+    .trim()
+    .split("\n").length;
+  assert.deepEqual(codexCross.bookParsed, originalBook);
+  assert.ok(
+    codexCross.bookLines < originalBookLines,
+    `expected compact book.json (${codexCross.bookLines} < ${originalBookLines})`,
+  );
+  assert.ok(
+    codexCross.taskLines <= 12,
+    `expected compact task.json (${codexCross.taskLines} <= 12)`,
+  );
+  assert.match(codexCross.prompt, /先頭から末尾まで/);
+  assert.match(codexCross.prompt, /省略せず/);
+});
+
+test("--model 指定を claude と agy にそのまま引き渡す", (t) => {
+  const cwd = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = cwd + "/books/20261216_架空/work/demo/v1/reviews/";
+  const run = (...args) =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("book-review.mjs", import.meta.url)),
+        "架空",
+        ...args,
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
+      },
+    );
+  assert.equal(run().status, 0);
+  const dir = cwd + "/" + read(root + "status.json").dir + "/";
+  const service = {
+    authorized: true,
+    available: true,
+    version: "1",
+    destination: "fixture",
+  };
+  save(dir + "availability.json", {
+    codex: { ...service, available: false },
+    claude: service,
+    antigravity: service,
+  });
+  for (const cli of ["claude", "agy"])
+    writeFileSync(
+      cwd + "/" + cli,
+      `#!${process.execPath}
+const fs=require('fs'), args=process.argv.slice(2);
+if(args.includes('--version')){console.log("1");process.exit()}
+fs.appendFileSync(${JSON.stringify(cwd + "/models.jsonl")}, JSON.stringify({cli:${JSON.stringify(cli)}, args})+'\\n');
+const t=JSON.parse(fs.readFileSync('task.json','utf8'));
+const body={completed:true,summary:"架空",blocks:t.blocks,ids:t.ids,claims:Object.fromEntries(t.blocks.map(b=>[b,'主張'])),answers:['1','2','3','4']};
+const text=JSON.stringify(body);
+if(args.includes('--log-file')){
+  fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
+  console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:text}}));
+}else{
+  console.log(JSON.stringify({session_id:t.input,modelUsage:{fixture:{}},result:text,is_error:false}));
+}
+`,
+      { mode: 0o700 },
+    );
+  assert.equal(
+    run(
+      "--cli",
+      "agy",
+      "--role",
+      "extract",
+      "--consent",
+      "同意",
+      "--model",
+      "claude-opus-5-5-medium",
+    ).status,
+    0,
+  );
+  assert.equal(
+    run("--cli", "claude", "--role", "reading", "--model", "opus").status,
+    0,
+  );
+  const calls = readFileSync(cwd + "/models.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(calls.length, 2);
+  assert.equal(
+    calls[0].args[calls[0].args.indexOf("--model") + 1],
+    "claude-opus-5-5-medium",
+  );
+  assert.equal(calls[1].args[calls[1].args.indexOf("--model") + 1], "opus");
+});
+
+test("章別タスクは担当範囲のエンティティと関連段落だけを渡し、crossは全体を渡す", (t) => {
+  const cwd = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const base = cwd + "/books/20261216_架空/";
+  const texts = [
+    "青い種は\n寒さに強い。",
+    "寒い畑には青い種をまく。",
+    "南の島では赤い花を育てる。",
+  ];
+  const put = (name, value) =>
+    writeFileSync(
+      base + name,
+      typeof value === "string" ? value : JSON.stringify(value),
+    );
+  const map = texts.map((text, i) => {
+    const source = i + 1 + ".png";
+    put("PNG/" + source, source);
+    const sha256 = createHash("sha256").update(source).digest("hex");
+    put("OCR/checked/" + sha256 + ".json", {
+      source,
+      sha256,
+      text,
+      notes: [],
+      corrections: [],
+      unresolved: [],
+      status: "checked",
+    });
+    const start = texts.slice(0, i).reduce((s, x) => s + x.length, 0);
+    return { source, sha256, start, end: start + text.length };
+  });
+  put("OCR/text.txt", texts.join(""));
+  put("OCR/source-map.json", map);
+  put("map.json", {
+    id: "demo",
+    version: 2,
+    chapters: map.map(({ start }, i) => ({ id: "c" + i, parts: [{ start }] })),
+  });
+  const structRun = () =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(
+          new URL(
+            "../.agents/skills/book-structure/scripts/run.mjs",
+            import.meta.url,
+          ),
+        ),
+        "架空",
+      ],
+      { cwd, encoding: "utf8" },
+    );
+  const work = "work/demo/v2";
+  structRun();
+  const saveDraft = (file, data) =>
+    put(work + "/" + file + ".json", {
+      input: read(base + work + "/pending.json")[file],
+      ...data,
+    });
+  for (const [i, text] of texts.entries()) {
+    const block = "c" + i + ".s01.p01.b01";
+    saveDraft("c" + i, {
+      claims: [
+        {
+          id: "n" + i,
+          text,
+          title: "主張" + i,
+          origin: "explicit",
+          children: [],
+          refs: ["s" + i],
+        },
+      ],
+      relations: [],
+      terms: [],
+      issues: [],
+      unresolved: [],
+      sources: [
+        {
+          id: "s" + i,
+          chapter: "章なし",
+          section: "節なし",
+          page: null,
+          block,
+          quote: text,
+        },
+      ],
+      coverage: [{ block, status: "採用", ids: ["n" + i] }],
+    });
+  }
+  structRun();
+  saveDraft("merge", {
+    book: {
+      id: "demo",
+      version: 2,
+      title: "架空",
+      author: "架空",
+      edition: "改訂版",
+      categories: ["農業"],
+      overview: "種と花",
+      thesis: "種と花",
+      fictional: true,
+      cover: null,
+    },
+    roots: ["n0", "n1", "n2"],
+    edges: [
+      {
+        id: "e",
+        scope: "root",
+        kind: "手段",
+        parents: ["n0"],
+        target: "n1",
+        origin: "interpretation",
+        reason: "寒さに備える",
+        refs: ["s0", "s1"],
+      },
+    ],
+    unresolved: [],
+    previous: [],
+  });
+  assert.equal(structRun().status, 0);
+
+  const root = base + work + "/reviews/";
+  const run = (...args) =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("book-review.mjs", import.meta.url)),
+        "架空",
+        ...args,
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
+      },
+    );
+  assert.equal(run().status, 0);
+  const status = () => read(root + "status.json");
+  const dir = cwd + "/" + status().dir + "/";
+  const service = {
+    authorized: true,
+    available: true,
+    version: "1",
+    destination: "fixture",
+  };
+  save(dir + "availability.json", {
+    codex: { ...service, available: false },
+    claude: service,
+    antigravity: service,
+  });
+  for (const cli of ["claude", "agy"])
+    writeFileSync(
+      cwd + "/" + cli,
+      `#!${process.execPath}
+const fs=require('fs'), args=process.argv.slice(2);
+if(args.includes('--version')){console.log("1");process.exit()}
+const t=JSON.parse(fs.readFileSync('task.json','utf8'));
+const snap={role:t.role, chapter:t.chapter};
+if(fs.existsSync('graph.json')){
+  const g=JSON.parse(fs.readFileSync('graph.json','utf8'));
+  snap.graphNodes=g.nodes.map(x=>x.id);
+}
+if(fs.existsSync('book.json')){
+  const b=JSON.parse(fs.readFileSync('book.json','utf8'));
+  snap.bookNodes=b.nodes.map(x=>x.id);
+  snap.blocks=fs.readFileSync('blocks.jsonl','utf8').trim().split('\\n').map(l=>JSON.parse(l).block);
+  snap.coverage=fs.readFileSync('coverage.jsonl','utf8').trim().split('\\n').map(l=>JSON.parse(l).block);
+}
+fs.appendFileSync(${JSON.stringify(cwd + "/slices.jsonl")}, JSON.stringify(snap)+'\\n');
+const body={completed:true,summary:"架空",blocks:t.blocks,ids:t.ids};
+if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
+else if(t.role==='reading') body.answers=['1','2','3','4'];
+else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.findings=[]; }
+const text=JSON.stringify(body);
+if(args.includes('--log-file')){
+  fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
+  console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:text}}));
+}else{
+  console.log(JSON.stringify({session_id:t.input,modelUsage:{fixture:{}},result:text,is_error:false}));
+}
+`,
+      { mode: 0o700 },
+    );
+  const consent = ["--consent", "本人が代替に同意"];
+  while (status().state !== "独立レビュー実施中") {
+    const p = read(dir + "progress.json");
+    const next = p.tasks.find((x) => p.missing.includes(x.file));
+    const cli = next.role === "extract" ? "agy" : "claude";
+    const extra = next.role === "extract" ? consent : [];
+    assert.equal(run("--cli", cli, "--role", next.role, ...extra).status, 0);
+  }
+  for (let i = 0; i < 4; i++) {
+    assert.equal(run("--cli", "agy", "--role", "codex", ...consent).status, 0);
+  }
+  const snaps = readFileSync(cwd + "/slices.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  const readC0 = snaps.find((s) => s.role === "reading" && s.chapter === "c0");
+  const codexC0 = snaps.find((s) => s.role === "codex" && s.chapter === "c0");
+  const codexC2 = snaps.find((s) => s.role === "codex" && s.chapter === "c2");
+  const codexCross = snaps.find(
+    (s) => s.role === "codex" && s.chapter === "cross",
+  );
+  assert.deepEqual(readC0.graphNodes.sort(), ["n0", "n1"]);
+  assert.deepEqual(codexC0.bookNodes.sort(), ["n0", "n1"]);
+  assert.ok(!codexC0.blocks.includes("c2.s01.p01.b01"));
+  assert.deepEqual(codexC2.bookNodes, ["n2"]);
+  assert.ok(!codexC2.blocks.includes("c0.s01.p01.b01"));
+  assert.deepEqual(codexCross.bookNodes.sort(), ["n0", "n1", "n2"]);
+  assert.equal(codexCross.blocks.length, 3);
+});
+
+test("トークン最適化: clean重複除去、claudeの軽量単一ターン起動、原稿を引数に載せない", (t) => {
+  const cwd = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = cwd + "/books/20261216_架空/work/demo/v1/reviews/";
+  const run = (...args) =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("book-review.mjs", import.meta.url)),
+        "架空",
+        ...args,
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
+      },
+    );
+  assert.equal(run().status, 0);
+  const status = () => read(root + "status.json");
+  const dir = cwd + "/" + status().dir + "/";
+  const service = {
+    authorized: true,
+    available: true,
+    version: "1",
+    destination: "fixture",
+  };
+  save(dir + "availability.json", {
+    codex: { ...service, available: false },
+    claude: service,
+    antigravity: service,
+  });
+  for (const cli of ["claude", "agy"])
+    writeFileSync(
+      cwd + "/" + cli,
+      `#!${process.execPath}
+const fs=require('fs'), args=process.argv.slice(2);
+if(args.includes('--version')){console.log("1");process.exit()}
+const t=JSON.parse(fs.readFileSync('task.json','utf8'));
+const stdin=fs.readFileSync(0,'utf8');
+const prompt=args[args.indexOf('-p')+1];
+const record={
+  cli:${JSON.stringify(cli)},
+  role:t.role,
+  chapter:t.chapter,
+  args,
+  prompt,
+  stdin,
+  blocks:fs.existsSync('blocks.jsonl')?fs.readFileSync('blocks.jsonl','utf8').trim().split('\\n').map(l=>JSON.parse(l)):null,
+  source:fs.existsSync('source.json')?JSON.parse(fs.readFileSync('source.json','utf8')):null,
+  bookSources:fs.existsSync('book.json')?JSON.parse(fs.readFileSync('book.json','utf8')).sources.map(s=>s.id):null,
+};
+fs.appendFileSync(${JSON.stringify(cwd + "/opt.jsonl")}, JSON.stringify(record)+'\\n');
+const body={completed:true,summary:"架空",blocks:t.blocks,ids:t.ids};
+if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
+else if(t.role==='reading') body.answers=['1','2','3','4'];
+else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.findings=[]; }
+const text=JSON.stringify(body);
+if(args.includes('--log-file')){
+  fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
+  console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:text}}));
+}else{
+  console.log(JSON.stringify({session_id:t.input,modelUsage:{fixture:{}},result:text,is_error:false}));
+}
+`,
+      { mode: 0o700 },
+    );
+  const consent = ["--consent", "本人が代替に同意"];
+  // extract (claude, has PNGs) + reading (claude, text-only)
+  assert.equal(
+    run("--cli", "claude", "--role", "extract", ...consent).status,
+    0,
+  );
+  assert.equal(
+    run("--cli", "claude", "--role", "extract", ...consent).status,
+    0,
+  );
+  assert.equal(run("--cli", "claude", "--role", "reading").status, 0);
+  assert.equal(run("--cli", "agy", "--role", "reading").status, 0);
+  // Phase 2: claude on c0 (text-only) and agy on codex c0
+  assert.equal(run("--cli", "claude", "--role", "claude").status, 0);
+  assert.equal(run("--cli", "agy", "--role", "codex", ...consent).status, 0);
+
+  const recs = readFileSync(cwd + "/opt.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  const claudeExtract = recs.find(
+    (r) => r.cli === "claude" && r.role === "extract",
+  );
+  const claudeReading = recs.find(
+    (r) => r.cli === "claude" && r.role === "reading",
+  );
+  const claudeVerify = recs.find(
+    (r) => r.cli === "claude" && r.role === "claude",
+  );
+  const agyReading = recs.find((r) => r.cli === "agy" && r.role === "reading");
+
+  // 1. claude uses --safe-mode and --system-prompt; text-only tasks use --tools "", image tasks keep --tools Read
+  for (const r of [claudeExtract, claudeReading, claudeVerify]) {
+    assert.ok(
+      r.args.includes("--safe-mode"),
+      "expected --safe-mode for " + r.role,
+    );
+    assert.ok(
+      r.args.includes("--system-prompt"),
+      "expected --system-prompt for " + r.role,
+    );
+  }
+  assert.equal(
+    claudeExtract.args[claudeExtract.args.indexOf("--tools") + 1],
+    "Read",
+  );
+  assert.equal(
+    claudeReading.args[claudeReading.args.indexOf("--tools") + 1],
+    "",
+  );
+  assert.equal(claudeVerify.args[claudeVerify.args.indexOf("--tools") + 1], "");
+
+  // 2. Text-only Claude tasks use stdin. Other tasks read files.
+  assert.match(claudeReading.prompt + claudeReading.stdin, /graph\.json/);
+  assert.match(claudeReading.prompt + claudeReading.stdin, /"nodes"/);
+  assert.match(claudeVerify.prompt + claudeVerify.stdin, /"blocks"/);
+  assert.doesNotMatch(agyReading.prompt, /"nodes"/);
+  assert.doesNotMatch(claudeReading.prompt, /"nodes"/);
+  assert.doesNotMatch(claudeExtract.prompt, /青い種/);
+
+  // 3. blocks.jsonl / source.json omit redundant clean when clean === raw, keep clean when clean !== raw, omit empty flags
+  const b0 = claudeExtract.source.blocks.find(
+    (b) => b.block === "c0.s01.p01.b01",
+  );
+  const b1 = claudeExtract.source.blocks.find(
+    (b) => b.block === "c1.s01.p01.b01",
+  );
+  assert.ok("clean" in b0, "c0 has newline so clean !== raw and must be kept");
+  assert.ok(!("clean" in b1), "c1 has clean === raw so clean must be omitted");
+  assert.ok(!("flags" in b1), "empty flags must be omitted");
+
+  // 4. chapter c0 book.json only contains own source s0 (not foreign s1)
+  assert.deepEqual(claudeVerify.bookSources, ["s0"]);
+});
+
+test("96KB超のテキスト専用入力はclaudeへstdin経由で渡し、agyは引数膨張を避けてファイル参照に留める", (t) => {
+  const cwd = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const base = cwd + "/books/20261216_架空/";
+  const work = "work/demo/v2";
+  const big = "あ".repeat(36000); // > 108 KB UTF-8
+  const put = (name, value) =>
+    writeFileSync(
+      base + name,
+      typeof value === "string" ? value : JSON.stringify(value),
+    );
+  const sha256 = createHash("sha256").update("1.png").digest("hex");
+  rmSync(base + "PNG/2.png");
+  put("PNG/1.png", "1.png");
+  put("OCR/checked/" + sha256 + ".json", {
+    source: "1.png",
+    sha256,
+    text: big,
+    notes: [],
+    corrections: [],
+    unresolved: [],
+    status: "checked",
+  });
+  put("OCR/text.txt", big);
+  put("OCR/source-map.json", [
+    { source: "1.png", sha256, start: 0, end: big.length },
+  ]);
+  put("map.json", {
+    id: "demo",
+    version: 2,
+    chapters: [{ id: "c0", parts: [{ start: 0 }] }],
+  });
+  const structRun = () =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(
+          new URL(
+            "../.agents/skills/book-structure/scripts/run.mjs",
+            import.meta.url,
+          ),
+        ),
+        "架空",
+      ],
+      { cwd, encoding: "utf8" },
+    );
+  structRun();
+  const saveDraft = (file, data) =>
+    put(work + "/" + file + ".json", {
+      input: read(base + work + "/pending.json")[file],
+      ...data,
+    });
+  const block = "c0.s01.p01.b01";
+  saveDraft("c0", {
+    claims: [
+      {
+        id: "n0",
+        text: "長い本文の主張",
+        title: "主張",
+        origin: "paraphrase",
+        children: [],
+        refs: ["s0"],
+      },
+      {
+        id: "n1",
+        text: "別の主張",
+        title: "補足",
+        origin: "paraphrase",
+        children: [],
+        refs: ["s0"],
+      },
+    ],
+    relations: [
+      {
+        id: "e0",
+        scope: "root",
+        kind: "根拠",
+        parents: ["n0"],
+        target: "n1",
+        origin: "synthesis",
+        reason: "支持",
+        refs: ["s0"],
+      },
+    ],
+    terms: [],
+    issues: [],
+    unresolved: [],
+    sources: [
+      {
+        id: "s0",
+        chapter: "章なし",
+        section: "節なし",
+        page: null,
+        block,
+        quote: "あああああ",
+      },
+    ],
+    coverage: [{ block, status: "採用", ids: ["n0", "n1"] }],
+  });
+  structRun();
+  saveDraft("merge", {
+    book: {
+      id: "demo",
+      version: 2,
+      title: "架空",
+      author: "架空",
+      edition: "改訂版",
+      categories: ["試験"],
+      overview: "長文",
+      thesis: "長文",
+      fictional: true,
+      cover: null,
+    },
+    roots: ["n0", "n1"],
+    unresolved: [],
+    previous: [],
+  });
+  assert.equal(structRun().status, 0);
+
+  const root = base + work + "/reviews/";
+  const run = (...args) =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("book-review.mjs", import.meta.url)),
+        "架空",
+        ...args,
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
+      },
+    );
+  assert.equal(run().status, 0);
+  const dir = cwd + "/" + read(root + "status.json").dir + "/";
+  const service = {
+    authorized: true,
+    available: true,
+    version: "1",
+    destination: "fixture",
+  };
+  save(dir + "availability.json", {
+    codex: { ...service, available: false },
+    claude: service,
+    antigravity: service,
+  });
+  for (const cli of ["claude", "agy"])
+    writeFileSync(
+      cwd + "/" + cli,
+      `#!${process.execPath}
+const fs=require('fs'), args=process.argv.slice(2);
+if(args.includes('--version')){console.log("1");process.exit()}
+const t=JSON.parse(fs.readFileSync('task.json','utf8'));
+const stdin=fs.readFileSync(0,'utf8');
+const prompt=args[args.indexOf('-p')+1];
+fs.appendFileSync(${JSON.stringify(cwd + "/big.jsonl")}, JSON.stringify({
+  cli:${JSON.stringify(cli)}, role:t.role, chapter:t.chapter,
+  promptBytes:Buffer.byteLength(prompt), stdinBytes:Buffer.byteLength(stdin),
+  tools: args.includes('--tools') ? args[args.indexOf('--tools')+1] : null
+})+'\\n');
+const body={completed:true,summary:"架空",blocks:t.blocks,ids:t.ids};
+if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
+else if(t.role==='reading') body.answers=['1','2','3','4'];
+else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.findings=[]; }
+const text=JSON.stringify(body);
+if(args.includes('--log-file')){
+  fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
+  console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:text}}));
+}else{
+  console.log(JSON.stringify({session_id:t.input,modelUsage:{fixture:{}},result:text,is_error:false}));
+}
+`,
+      { mode: 0o700 },
+    );
+  const consent = ["--consent", "本人が代替に同意"];
+  assert.equal(run("--cli", "agy", "--role", "extract", ...consent).status, 0);
+  assert.equal(run("--cli", "claude", "--role", "reading").status, 0);
+  // Phase 2: claude (>96KB, text-only -> stdin + --tools "") and agy codex (>96KB -> short -p, file read)
+  assert.equal(run("--cli", "claude", "--role", "claude").status, 0);
+  assert.equal(run("--cli", "agy", "--role", "codex", ...consent).status, 0);
+  const recs = readFileSync(cwd + "/big.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  const c = recs.find((r) => r.cli === "claude" && r.role === "claude");
+  const a = recs.find((r) => r.cli === "agy" && r.role === "codex");
+  assert.equal(c.tools, "");
+  assert.ok(
+    c.promptBytes < 4000,
+    `expected short -p for claude >96KB, got ${c.promptBytes}`,
+  );
+  assert.ok(
+    c.stdinBytes > 96 * 1024,
+    `expected >96KB stdin for claude, got ${c.stdinBytes}`,
+  );
+  assert.ok(
+    a.promptBytes < 4000,
+    `expected short -p for agy >96KB, got ${a.promptBytes}`,
+  );
+  assert.equal(a.stdinBytes, 0);
+});

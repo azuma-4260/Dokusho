@@ -5,7 +5,9 @@
 現在は設計と試作の段階です。[試作画面](prototype/prototype.html) はブラウザで開いて操作できます。読解への効果はまだ測定していません。
 
 - [製品仕様](docs/PRD.md) に初版の範囲と読解の評価方法を記載しています。
+- [初見の章を読んで説明する試験](docs/READING.md) に採点手順と初版のリリース判断を記録しています。
 - PCで[書籍を構造化](docs/STRUCTURING.md)し、[独立レビューと検査](docs/REVIEW.md)を経て登録します。
+- Codex の利用枠を使い切った場合は、[Claude Code または agy でレビューを再開](docs/BOOK-REVIEW-RESUME.md)できます。
 - [実装設計案](docs/ARCHITECTURE.md) では、本人確認後にWebで閲覧し、メモと読書位置を端末間で同期します。
 
 ## 開発を始める
