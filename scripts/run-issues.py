@@ -14,6 +14,49 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "azuma-4260/Dokusho"
 
 
+USAGE_LIMIT = re.compile(r"usage[_ ]limit(?:[_ ]reached)?|usage_limit_exceeded", re.IGNORECASE)
+
+
+def run_hit_usage_limit(prompt):
+    with tempfile.TemporaryDirectory() as temp:
+        report = Path(temp) / "result"
+        with subprocess.Popen(
+            [
+                "codex",
+                "exec",
+                "--model",
+                "gpt-6.3-astra",
+                "-c",
+                'model_reasoning_effort="low"',
+                "--approve-for-me",
+                "--worktree",
+                "-C",
+                ROOT,
+                "--output-last-message",
+                report,
+                prompt,
+            ],
+            stdin=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+        ) as process:
+            limit_error = False
+            for line in process.stderr:
+                sys.stderr.write(line)
+                if line.startswith("ERROR:"):
+                    limit_error = bool(USAGE_LIMIT.search(line))
+            status = process.wait()
+        last_line = report.read_text().strip().splitlines()[-1:] if report.exists() else []
+        if last_line == ["RATE_LIMIT"] or (status and limit_error):
+            return True
+        if status:
+            raise subprocess.CalledProcessError(status, process.args)
+        if not report.exists():
+            raise RuntimeError("Codex の実行結果ファイルがありません。")
+        return False
+
+
 def run_rounds(watch):
     for _ in itertools.count():
         lines = subprocess.check_output(
@@ -29,25 +72,9 @@ def run_rounds(watch):
 実装、試験、PR、CI確認、マージ、Issueの完了確認まで進めてください。保護ルールを尊重してください。
 人の作業が必要なら理由を報告して終了してください。利用上限で継続できないときは最後の行に RATE_LIMIT と書いて終了してください。
 再開に必要な進捗は作業ブランチとPRに残してください。別のIssueには着手しないでください。"""
-            with tempfile.TemporaryDirectory() as temp:
-                report = Path(temp) / "result"
-                subprocess.run(
-                    [
-                        "codex",
-                        "exec",
-                        "--approve-for-me",
-                        "--worktree",
-                        "-C",
-                        ROOT,
-                        "--output-last-message",
-                        report,
-                        prompt,
-                    ],
-                    stdin=subprocess.DEVNULL,
-                    check=True,
-                )
-                if report.read_text().strip().splitlines()[-1:] == ["RATE_LIMIT"]:
-                    sys.exit("利用上限に達したため停止しました。")
+            while run_hit_usage_limit(prompt):
+                print(f"Codex の利用上限に達しました。15分後に Issue #{number} を再確認します。", flush=True)
+                time.sleep(15 * 60)
             if not watch:
                 return
             state = subprocess.check_output(
