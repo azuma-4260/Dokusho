@@ -110,3 +110,35 @@ test("登録判定は検査を再実行し、承認後に変わったファイ�
   assert.equal(incomplete.status, 1);
   assert.match(incomplete.stderr, /処置/);
 });
+
+test("長い段落の全文転記や引用比率過多を原文を出さずに警告する", t => {
+  const dir = mkdtempSync(join(tmpdir(), "quote-warn-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const book: BookDocument = JSON.parse(readFileSync(sample, "utf8"));
+  const longText = "あ".repeat(120) + "秘密の架空本文";
+  const chapters = book.sources.map(({ id, chapter, section, page }) => ({
+    id, title: chapter, parts: [{ section, page, text: longText }],
+  }));
+  structure(dir, chapters, "試験", (id, [block]) => {
+    const src = book.sources.find(s => s.id === id)!;
+    src.block = block.block;
+    src.quote = block.raw;
+    return {
+      claims: [{ id: "a", text: "要約" }], terms: [], relations: [], unresolved: [],
+      coverage: [{ block: block.block, status: "採用", ids: ["a"] }],
+    };
+  }, []);
+  const path = join(dir, "book.json");
+  writeFileSync(path, JSON.stringify(book));
+  const warned = validate(path, dir);
+  assert.equal(warned.status, 0);
+  assert.match(warned.stderr, /要確認.*転記/);
+  assert.match(warned.stderr, /要確認.*引用合計/);
+  assert.doesNotMatch(warned.stdout + warned.stderr, /秘密の架空本文/);
+
+  for (const src of book.sources) src.quote = "あ".repeat(20);
+  writeFileSync(path, JSON.stringify(book));
+  const clean = validate(path, dir);
+  assert.equal(clean.status, 0);
+  assert.doesNotMatch(clean.stderr, /転記|引用合計/);
+});

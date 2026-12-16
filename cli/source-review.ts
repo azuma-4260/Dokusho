@@ -41,6 +41,10 @@ export function reviewSources(book: BookDocument, dir: string) {
 
   const coverage = readRows(join(dir, "coverage.jsonl"));
   const { processed, errors } = reviewCoverage(blocks, coverage.rows);
+  const warnings: string[] = [];
+  const longCopies: string[] = [];
+  const quotedBlocks = new Set<string>();
+  let quoteChars = 0;
   for (const source of book.sources) {
     const label = `出典 ${source.id}（${source.block}）`;
     const row = index.get(source.block);
@@ -48,10 +52,33 @@ export function reviewSources(book: BookDocument, dir: string) {
       errors.push(`${label} の段落がありません`);
       continue;
     }
-    if (!row.raw.includes(source.quote)) errors.push(`${label} の引用が原文の連続した箇所と一致しません`);
+    const matched = row.raw.includes(source.quote);
+    if (!matched) errors.push(`${label} の引用が原文の連続した箇所と一致しません`);
     if (source.chapter !== row.chapter) errors.push(`${label} の章が一致しません`);
     if (source.section !== row.section) errors.push(`${label} の節が一致しません`);
     if (source.page !== row.page) errors.push(`${label} のページが一致しません`);
+    if (matched) {
+      const rawLen = [...row.raw].length;
+      const quoteLen = [...source.quote].length;
+      quotedBlocks.add(source.block);
+      quoteChars += quoteLen;
+      if ((rawLen >= 80 && source.quote === row.raw) || (quoteLen > 120 && quoteLen / rawLen >= 0.8)) {
+        longCopies.push(source.id);
+      }
+    }
   }
-  return { processed, total: blocks.length, errors, hashes: { blocks: blocksHash, coverage: coverage.hash } };
+  if (longCopies.length) {
+    const sampleIds = longCopies.slice(0, 5).join(", ");
+    warnings.push(
+      `要確認：長い段落のほぼ全文をそのまま転記した出典が ${longCopies.length} 件あります（例: ${sampleIds}）。引用は必要最短の連続抜粋にしてください。`,
+    );
+  }
+  let rawChars = 0;
+  for (const blockId of quotedBlocks) rawChars += [...(index.get(blockId)?.raw ?? "")].length;
+  if (rawChars >= 1000 && quoteChars / rawChars >= 0.6) {
+    warnings.push(
+      `要確認：出典の引用合計が対象原文の ${Math.round((quoteChars / rawChars) * 100)}%（${quoteChars}/${rawChars} 文字）を占めています。必要最短の抜粋に見直してください。`,
+    );
+  }
+  return { processed, total: blocks.length, errors, warnings, hashes: { blocks: blocksHash, coverage: coverage.hash } };
 }

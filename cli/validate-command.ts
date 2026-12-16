@@ -17,7 +17,8 @@ function run(path: string, dir?: string, approval?: string): number {
         console.log("原文との照合と段落の処置は未検査です。");
         return 0;
       }
-      const { processed, total, errors, hashes } = reviewSources(input, dir);
+      const { processed, total, errors, warnings, hashes } = reviewSources(input, dir);
+      for (const warning of warnings) console.warn(warning);
       console.log(`処置済みの段落は ${processed}/${total} 件です。`);
       for (const error of errors) console.error(error);
       if (errors.length) return 1;
