@@ -1,0 +1,3 @@
+interface:
+  display_name: "書籍の構造化"
+  short_description: "照合済みの本文から著者の論証を再構成し、独立レビュー用の書籍JSONを作る"
