@@ -126,6 +126,10 @@ export function reader(
   let pages = (saved?.pages ?? []).filter(item =>
     (!item.path.length || valid(item.path)) && valid(item.anchor)).map(item => page(item.path, item));
   if (pages[0]?.path.length || !pages.length) pages.unshift(page([]));
+  if (!saved && !single && !vertical.matches) {
+    const root = doc.roots.find(id => nodes.get(id)!.children.length);
+    if (root) pages[0].expanded.set(root, [root]);
+  }
   const current = () => pages.at(-1)!;
   let map: ReturnType<typeof tree> | undefined;
 
