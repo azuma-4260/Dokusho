@@ -41,6 +41,46 @@ export function watchTargets(book, ids) {
   return [...targets].sort();
 }
 
+export function skeletonPlan(book, blocks, chapters) {
+  const ids = new Set([
+    ...book.roots,
+    ...book.edges.filter(edge => edge.scope === "root").map(edge => edge.id),
+    ...book.terms.map(term => term.id),
+    ...book.issues.map(issue => issue.id),
+  ]);
+  const sources = new Map(book.sources.map(source => [source.id, source]));
+  const entities = new Map(
+    [...book.nodes, ...book.edges, ...book.terms, ...book.issues, ...book.sources]
+      .map(item => [item.id, item]),
+  );
+  for (const id of [...ids]) {
+    for (const ref of entities.get(id)?.refs ?? []) if (sources.has(ref)) ids.add(ref);
+  }
+  const sorted = [...ids].sort();
+  const watchItems = watchTargets(book, ids);
+  const quotes = sorted.filter(id => sources.has(id));
+  const selected = blocks.reduce((size, block) => size + [...block.raw].length, 0) <= 60000
+    ? blocks.map(block => block.block)
+    : context(blocks, quotes.map(id => sources.get(id).block)).map(block => block.block);
+  const { cover, ...meta } = book.book;
+  const graph = sorted.map(id => entities.get(id));
+  const scope = { stage: "skeleton", chapter: "skeleton", chapters: ["skeleton"], ids: sorted };
+  const review = {
+    ...scope, blocks: selected, quotes, watchItems,
+    key: digest(["skeleton", meta, book.roots, graph, selected, watchItems]),
+  };
+  return {
+    extract: groupChapters(blocks, chapters).map(group => ({
+      stage: "extract", chapter: group.id, chapters: group.chapters, blocks: group.blocks, ids: [],
+    })),
+    reading: [{ ...scope, blocks: [], key: digest(["skeleton-reading", meta, book.roots, graph]) }],
+    codex: [review],
+    claude: [review],
+    antigravity: [review],
+    reader: [review],
+  };
+}
+
 export function leanPlan(scope, book, blocks, coverage) {
   const chapters = Object.keys(scope);
   const nodes = new Map(book.nodes.map((n) => [n.id, n]));
@@ -300,9 +340,10 @@ export function evidenceBook(book, task, blocks) {
   return out;
 }
 
-export function estimate(book, blocks, coverage, chapters) {
-  const scope = plan(book, blocks, coverage, chapters);
-  const assignments = leanPlan(scope, book, blocks, coverage);
+export function estimate(book, blocks, coverage, chapters, { skeleton = false } = {}) {
+  const assignments = skeleton
+    ? skeletonPlan(book, blocks, chapters)
+    : leanPlan(plan(book, blocks, coverage, chapters), book, blocks, coverage);
   const verifyTasks = ["codex", "claude", "antigravity", "reader"].flatMap(
     (role) => assignments[role],
   );

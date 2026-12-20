@@ -79,6 +79,12 @@ console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,statu
   const original = tasks()[0].output;
   assert.ok(original);
   assert.equal(read(dir + tasks()[0].file).cli, "claude");
+  assert.deepEqual(
+    tasks()
+      .filter((task) => task.role === "reading")
+      .map(({ stage, chapter }) => [stage, chapter]),
+    [["skeleton", "skeleton"]],
+  );
   assert.equal(invoke("agy", "reading").status, 0);
   assert.equal(read(dir + tasks()[1].file).model, "fixture-agy");
   assert.equal(tasks()[0].output, original);
@@ -137,15 +143,15 @@ else {
   body.mainArgumentsChecked=true;
   body.unchecked=[];
   body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'}));
-  body.findings=t.role==='codex'&&t.stage==='detail'&&t.chapters&&t.chapters.includes('c0')
-    ? [{id:'A-c0-1',severity:'major',target:'n0',blocks:['c0.s01.p01.b01'],finding:'見出し不足',evidence:'寒さに強い',fix:'耐寒性へ修正'}]
+  body.findings=t.role==='codex'&&t.stage==='skeleton'
+    ? [{id:'A-skeleton-1',severity:'major',target:'n0',blocks:['c0.s01.p01.b01'],finding:'見出し不足',evidence:'寒さに強い',fix:'耐寒性へ修正'}]
     : [];
-  if(t.role==='reader'&&t.chapter!=='cross'){
+  if(t.role==='reader'){
     body.grades=['正確','正確','原著に例なし','正確'];
     body.misattributed=0;
   }
 }
-if(t.quotes && t.role==='claude' && t.stage==='detail'){
+if(t.role==='claude'){
   if(!t.extraContext.length){
     console.log(JSON.stringify({session_id:t.input,modelUsage:{fixture:{}},result:JSON.stringify({completed:false,needBlocks:['c0.s01.p01.b01']}),is_error:false}));
     process.exit();
@@ -180,7 +186,7 @@ if(args.includes('--log-file')){
           : "claude";
       const extra = ["extract", "codex"].includes(next.role) ? consent : [];
       let res = run("--cli", cli, "--role", next.role, ...extra);
-      if (next.role === "claude" && next.stage === "detail") {
+      if (next.role === "claude") {
         assert.equal(res.status, 1);
         assert.match(res.stderr, /追加原文/);
         assert.ok(progress().missing.includes(next.file));
@@ -192,13 +198,31 @@ if(args.includes('--log-file')){
   drive(["extract"]);
   assert.equal(status().state, "独立レビュー実施中");
   drive(["reading"]);
-  assert.equal(run("--cli", "claude", "--role", "codex", ...consent).status, 0);
-  drive(["claude", "antigravity", "reader", "reading"]);
-  assert.notEqual(run("--cli", "agy", "--role", "codex", ...consent).status, 0);
-  assert.notEqual(
-    run("--cli", "claude", "--role", "codex", "--consent", "別の同意").status,
-    0,
+  assert.deepEqual(
+    progress().tasks
+      .filter(({ role }) => role !== "extract")
+      .map(({ role, stage, chapter }) => [role, stage, chapter])
+      .sort(),
+    ["antigravity", "claude", "codex", "reader", "reading"].map((role) => [
+      role,
+      "skeleton",
+      "skeleton",
+    ]),
   );
+  const roster = read(dir + "availability.json");
+  save(dir + "availability.json", {
+    ...roster,
+    codex: { ...roster.codex, replacement: "claude", consent: consent[1] },
+  });
+  const wrongReviewer = run("--cli", "agy", "--role", "codex", ...consent);
+  const wrongConsent = run(
+    "--cli", "claude", "--role", "codex", "--consent", "別の同意",
+  );
+  for (const rejection of [wrongReviewer, wrongConsent]) {
+    assert.equal(rejection.status, 1);
+    assert.match(rejection.stderr, /照合担当の混在は承認できません/);
+  }
+  assert.equal(run("--cli", "claude", "--role", "codex", ...consent).status, 0);
   drive();
   assert.equal(status().state, "修正待ち");
   const book = read(work + "book.json");
@@ -217,7 +241,7 @@ if(args.includes('--log-file')){
     unresolved: [],
     items: [
       {
-        id: "A-c0-1",
+        id: "A-skeleton-1",
         severity: "major",
         action: "accept",
         reason: "原文の要点に合わせる",
@@ -230,8 +254,12 @@ if(args.includes('--log-file')){
   assert.equal(run().status, 0);
   assert.equal(status().state, "登録可");
   assert.match(status().round, /\/r1$/);
-  assert.ok(existsSync(base + "review-ready.json"));
-  assert.ok(existsSync(root + "approval.json"));
+  const ready = read(base + "review-ready.json");
+  assert.equal(ready.reviewScope, "skeleton");
+  assert.equal(ready.round, status().round);
+  assert.equal(read(root + "approval.json").reviewScope, "skeleton");
+  const finalBook = read(cwd + "/" + ready.round + "/book.json");
+  assert.equal(finalBook.nodes[0].title, "耐寒性");
 });
 
 test("隔離オプション、環境変数除去、--effort指定、検証失敗時のavailability.json復元", (t) => {
@@ -370,7 +398,7 @@ if(args.includes('--log-file')){
   assert.deepEqual(read(dir + "availability.json"), beforeRoster);
 });
 
-test("照合用の一時入力は原本と同一データを保ちつつ行数を抑え、全件確認を指示する", (t) => {
+test("骨格の照合用入力は対象データを保ちつつ行数を抑え、全件確認を指示する", (t) => {
   const cwd = fixture();
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const root = cwd + "/books/20261216_架空/work/demo/v1/reviews/";
@@ -422,7 +450,7 @@ fs.appendFileSync(${JSON.stringify(cwd + "/inspected.jsonl")}, JSON.stringify(re
 const body={completed:true,summary:"架空"};
 if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
 else if(t.role==='reading') body.answers=['1','2','3','4'];
-else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'})); body.findings=[]; if(t.role==='reader'&&t.chapter!=='cross'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;} }
+else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'})); body.findings=[]; if(t.role==='reader'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;} }
 const text=JSON.stringify(body);
 if(args.includes('--log-file')){
   fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
@@ -436,12 +464,7 @@ if(args.includes('--log-file')){
   const consent = ["--consent", "本人が代替に同意"];
   for (let guard = 0; guard < 30; guard++) {
     const p = read(dir + "progress.json");
-    if (
-      p.tasks.some(
-        (x) => x.role === "codex" && x.chapter === "cross" && x.output,
-      )
-    )
-      break;
+    if (p.tasks.some((x) => x.role === "codex" && x.output)) break;
     const next = p.tasks.find((x) => p.missing.includes(x.file));
     if (!next) break;
     const cli =
@@ -455,8 +478,8 @@ if(args.includes('--log-file')){
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
-  const codexCross = records.find(
-    (r) => r.role === "codex" && r.chapter === "cross",
+  const codexSkeleton = records.find(
+    (r) => r.role === "codex" && r.chapter === "skeleton",
   );
   const readingRec = records.find((r) => r.role === "reading");
   const originalBook = read(cwd + "/" + status().round + "/book.json");
@@ -466,21 +489,21 @@ if(args.includes('--log-file')){
   )
     .trim()
     .split("\n").length;
-  assert.deepEqual(codexCross.bookParsed.nodes, originalBook.nodes);
-  assert.deepEqual(codexCross.bookParsed.edges, originalBook.edges);
-  assert.deepEqual(codexCross.bookParsed.terms, originalBook.terms);
-  assert.deepEqual(codexCross.bookParsed.issues, originalBook.issues);
+  assert.deepEqual(codexSkeleton.bookParsed.nodes, originalBook.nodes);
+  assert.deepEqual(codexSkeleton.bookParsed.edges, originalBook.edges);
+  assert.deepEqual(codexSkeleton.bookParsed.terms, originalBook.terms);
+  assert.deepEqual(codexSkeleton.bookParsed.issues, originalBook.issues);
   assert.ok(
-    codexCross.bookLines < originalBookLines,
-    `expected compact book.json (${codexCross.bookLines} < ${originalBookLines})`,
+    codexSkeleton.bookLines < originalBookLines,
+    `expected compact book.json (${codexSkeleton.bookLines} < ${originalBookLines})`,
   );
   assert.ok(
-    codexCross.taskLines <= 16,
-    `expected compact task.json (${codexCross.taskLines} <= 16)`,
+    codexSkeleton.taskLines <= 16,
+    `expected compact task.json (${codexSkeleton.taskLines} <= 16)`,
   );
-  assert.match(codexCross.prompt, /先頭から末尾まで/);
-  assert.match(codexCross.prompt, /全件書き写しは不要/);
-  assert.match(codexCross.prompt, /checks配列/);
+  assert.match(codexSkeleton.prompt, /先頭から末尾まで/);
+  assert.match(codexSkeleton.prompt, /全件書き写しは不要/);
+  assert.match(codexSkeleton.prompt, /checks配列/);
   assert.match(readingRec.prompt, /findingsは出力しない/);
 });
 
@@ -563,7 +586,7 @@ if(args.includes('--log-file')){
   assert.equal(calls[1].args[calls[1].args.indexOf("--model") + 1], "opus");
 });
 
-test("章別タスクは担当範囲のエンティティと関連段落だけを渡し、crossは全体のグラフだけを渡す", (t) => {
+test("--all で章グループごとの抽出を再開し、一冊の骨格で初読と照合を行う", (t) => {
   const cwd = fixture();
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const base = cwd + "/books/20261216_架空/";
@@ -624,17 +647,19 @@ test("章別タスクは担当範囲のエンティティと関連段落だけ�
     });
   for (const [i, text] of texts.entries()) {
     const block = "c" + i + ".s01.p01.b01";
+    const hasDetail = i === 3;
+    const claim = {
+      id: "n" + i,
+      text,
+      title: "主張" + i,
+      origin: "explicit",
+      children: hasDetail ? ["n4"] : [],
+      refs: ["s" + i],
+    };
     saveDraft("c" + i, {
-      claims: [
-        {
-          id: "n" + i,
-          text,
-          title: "主張" + i,
-          origin: "explicit",
-          children: [],
-          refs: ["s" + i],
-        },
-      ],
+      claims: hasDetail
+        ? [claim, { ...claim, id: "n4", title: "詳細", children: [] }]
+        : [claim],
       relations: [],
       terms: [],
       issues: [],
@@ -649,7 +674,9 @@ test("章別タスクは担当範囲のエンティティと関連段落だけ�
           quote: text,
         },
       ],
-      coverage: [{ block, status: "採用", ids: ["n" + i] }],
+      coverage: [
+        { block, status: "採用", ids: hasDetail ? ["n3", "n4"] : [claim.id] },
+      ],
     });
   }
   structRun();
@@ -699,9 +726,13 @@ test("章別タスクは担当範囲のエンティティと関連段落だけ�
         env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
       },
     );
+  assert.notEqual(run("--estimate", "--all").status, 0);
+  assert.notEqual(run("--reuse-extract", "v1", "--all").status, 0);
+  assert.notEqual(run("--all").status, 0);
   assert.equal(run().status, 0);
   const status = () => read(root + "status.json");
   const dir = cwd + "/" + status().dir + "/";
+  const progress = () => read(dir + "progress.json");
   const service = {
     authorized: true,
     available: true,
@@ -720,7 +751,8 @@ test("章別タスクは担当範囲のエンティティと関連段落だけ�
 const fs=require('fs'), args=process.argv.slice(2);
 if(args.includes('--version')){console.log("1");process.exit()}
 const t=JSON.parse(fs.readFileSync('task.json','utf8'));
-const snap={role:t.role, chapter:t.chapter};
+const files=fs.readdirSync('.').sort();
+const snap={role:t.role,chapter:t.chapter,input:t.input,blocks:t.blocks,files};
 if(fs.existsSync('graph.json')){
   const g=JSON.parse(fs.readFileSync('graph.json','utf8'));
   snap.graphNodes=g.nodes.map(x=>x.id);
@@ -728,14 +760,16 @@ if(fs.existsSync('graph.json')){
 if(fs.existsSync('book.json')){
   const b=JSON.parse(fs.readFileSync('book.json','utf8'));
   snap.bookNodes=b.nodes.map(x=>x.id);
-  snap.blocks=fs.readFileSync('blocks.jsonl','utf8').trim().split('\\n').filter(Boolean).map(l=>JSON.parse(l).block);
+  snap.evidence=fs.readFileSync('blocks.jsonl','utf8').trim().split('\\n').filter(Boolean).map(l=>JSON.parse(l).block);
   snap.coverage=fs.readFileSync('coverage.jsonl','utf8').trim().split('\\n').filter(Boolean).map(l=>JSON.parse(l).block);
 }
 fs.appendFileSync(${JSON.stringify(cwd + "/slices.jsonl")}, JSON.stringify(snap)+'\\n');
+if(t.role==='extract' && t.chapter==='c3' && fs.existsSync(${JSON.stringify(cwd + "/fail-extract")})) process.exit(2);
 const body={completed:true,summary:"架空"};
 if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
 else if(t.role==='reading') body.answers=['1','2','3','4'];
-else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'})); body.findings=[]; if(t.role==='reader'&&t.chapter!=='cross'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;} }
+else if(t.role==='antigravity' && !t.extraContext.length){body.completed=false;body.needBlocks=['c3.s01.p01.b01'];}
+else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'})); body.findings=[]; if(t.role==='reader'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;} }
 const text=JSON.stringify(body);
 if(args.includes('--log-file')){
   fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
@@ -747,43 +781,59 @@ if(args.includes('--log-file')){
       { mode: 0o700 },
     );
   const consent = ["--consent", "本人が代替に同意"];
-  for (let guard = 0; guard < 30; guard++) {
-    const p = read(dir + "progress.json");
-    if (
-      p.tasks.some(
-        (x) => x.role === "codex" && x.chapter === "cross" && x.output,
-      )
-    )
-      break;
-    const next = p.tasks.find((x) => p.missing.includes(x.file));
-    if (!next) break;
-    const cli =
-      next.role === "antigravity" || next.role === "extract" || next.role === "codex"
-        ? "agy"
-        : "claude";
-    const extra = ["extract", "codex"].includes(next.role) ? consent : [];
-    assert.equal(run("--cli", cli, "--role", next.role, ...extra).status, 0);
-  }
-  const snaps = readFileSync(cwd + "/slices.jsonl", "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l));
-  const readG1 = snaps.find(
-    (s) => s.role === "reading" && s.chapter === "c0-c1-c2",
+  const snapshots = () =>
+    readFileSync(cwd + "/slices.jsonl", "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+  const extract = ["--cli", "agy", "--role", "extract", ...consent, "--all"];
+  writeFileSync(cwd + "/fail-extract", "1");
+  assert.equal(run(...extract).status, 1);
+  const [firstGroup, secondGroup] = progress().tasks.filter(
+    (x) => x.role === "extract",
   );
-  const codexG1 = snaps.find(
-    (s) => s.role === "codex" && s.chapter === "c0-c1-c2",
+  assert.ok(existsSync(dir + firstGroup.file + ".sha256.json"));
+  assert.deepEqual(progress().missing, [secondGroup.file]);
+  rmSync(cwd + "/fail-extract");
+  assert.equal(run(...extract).status, 0);
+  const extracts = snapshots().filter((s) => s.role === "extract");
+  assert.deepEqual(extracts.map((s) => s.chapter), ["c0-c1-c2", "c3", "c3"]);
+  assert.notEqual(extracts[0].input, extracts[1].input);
+  assert.equal(extracts[1].input, extracts[2].input);
+  assert.deepEqual(extracts[0].blocks, [
+    "c0.s01.p01.b01",
+    "c1.s01.p01.b01",
+    "c2.s01.p01.b01",
+  ]);
+  assert.deepEqual(extracts[2].blocks, ["c3.s01.p01.b01"]);
+
+  assert.equal(run("--cli", "agy", "--role", "reading", "--all").status, 0);
+  assert.equal(run("--cli", "agy", "--role", "codex", ...consent).status, 0);
+  const antigravity = ["--cli", "agy", "--role", "antigravity", "--all"];
+  const requested = run(...antigravity);
+  assert.equal(requested.status, 1);
+  assert.match(requested.stderr, /追加原文を要求しました/);
+  assert.equal(run(...antigravity).status, 0);
+  const beforeNoop = snapshots().length;
+  const noop = run(...antigravity);
+  assert.equal(noop.status, 0);
+  assert.match(noop.stdout, /この段階で実行できる未完了分はありません/);
+  assert.equal(snapshots().length, beforeNoop);
+
+  const reading = snapshots().find((s) => s.role === "reading");
+  const codex = snapshots().find((s) => s.role === "codex");
+  const [firstReview, extraReview] = snapshots().filter(
+    (s) => s.role === "antigravity",
   );
-  const codexG2 = snaps.find((s) => s.role === "codex" && s.chapter === "c3");
-  const codexCross = snaps.find(
-    (s) => s.role === "codex" && s.chapter === "cross",
-  );
-  assert.deepEqual(readG1.graphNodes.sort(), ["n0", "n1", "n2"]);
-  assert.deepEqual(codexG1.bookNodes.sort(), ["n0", "n1", "n2"]);
-  assert.deepEqual(codexG2.bookNodes, ["n3"]);
-  assert.ok(!codexG2.blocks.includes("c0.s01.p01.b01"));
-  assert.deepEqual(codexCross.bookNodes.sort(), ["n0", "n1", "n2", "n3"]);
-  assert.deepEqual(codexCross.blocks, ["c0.s01.p01.b01", "c1.s01.p01.b01"]);
+  assert.deepEqual(reading.files, ["graph.json", "task.json"]);
+  assert.deepEqual(reading.graphNodes.sort(), ["n0", "n1", "n2", "n3"]);
+  assert.deepEqual(codex.bookNodes.sort(), ["n0", "n1", "n2", "n3"]);
+  assert.deepEqual(codex.evidence, texts.map((_, i) => `c${i}.s01.p01.b01`));
+  assert.deepEqual(codex.coverage, codex.evidence);
+  assert.deepEqual(firstReview.files.filter((file) => file.endsWith(".png")), []);
+  assert.deepEqual(extraReview.files.filter((file) => file.endsWith(".png")), [
+    "4.png",
+  ]);
 });
 
 test("トークン最適化: clean重複除去、claudeの軽量単一ターン起動、原稿を引数に載せない", (t) => {
@@ -842,7 +892,7 @@ fs.appendFileSync(${JSON.stringify(cwd + "/opt.jsonl")}, JSON.stringify(record)+
 const body={completed:true,summary:"架空"};
 if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
 else if(t.role==='reading') body.answers=['1','2','3','4'];
-else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'})); body.findings=[]; if(t.role==='reader'&&t.chapter!=='cross'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;} }
+else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'})); body.findings=[]; if(t.role==='reader'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;} }
 const text=JSON.stringify(body);
 if(args.includes('--log-file')){
   fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
@@ -1091,7 +1141,7 @@ fs.appendFileSync(${JSON.stringify(cwd + "/big.jsonl")}, JSON.stringify({
 const body={completed:true,summary:"架空"};
 if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
 else if(t.role==='reading') body.answers=['1','2','3','4'];
-else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'})); body.findings=[]; if(t.role==='reader'&&t.chapter!=='cross'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;} }
+else { body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[]; body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'})); body.findings=[]; if(t.role==='reader'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;} }
 const text=JSON.stringify(body);
 if(args.includes('--log-file')){
   fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
@@ -1200,126 +1250,4 @@ if(args.includes('--log-file')){
   const second = run("--cli", "claude", "--role", "claude");
   assert.equal(second.status, 1);
   assert.match(second.stderr, /追加原文の要求上限（1回）を超えました/);
-});
-
-test("--all で同一担当の未完了分を独立セッションのまま連続実行し、途中失敗時は完了分を保持して停止する", (t) => {
-  const cwd = fixture();
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = cwd + "/books/20261216_架空/work/demo/v1/reviews/";
-  const run = (...args) =>
-    spawnSync(
-      process.execPath,
-      [
-        fileURLToPath(new URL("book-review.mjs", import.meta.url)),
-        "架空",
-        ...args,
-      ],
-      {
-        cwd,
-        encoding: "utf8",
-        env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
-      },
-    );
-  assert.notEqual(run("--estimate", "--all").status, 0);
-  assert.notEqual(run("--reuse-extract", "v1", "--all").status, 0);
-  assert.notEqual(run("--all").status, 0);
-  assert.equal(run().status, 0);
-  const status = () => read(root + "status.json");
-  const dir = cwd + "/" + status().dir + "/";
-  const progress = () => read(dir + "progress.json");
-  const service = {
-    authorized: true,
-    available: true,
-    version: "1",
-    destination: "fixture",
-  };
-  save(dir + "availability.json", {
-    codex: { ...service, available: false },
-    claude: service,
-    antigravity: service,
-  });
-  for (const cli of ["claude", "agy"])
-    writeFileSync(
-      cwd + "/" + cli,
-      `#!${process.execPath}
-const fs=require('fs'), args=process.argv.slice(2);
-if(args.includes('--version')){console.log("1");process.exit()}
-const t=JSON.parse(fs.readFileSync('task.json','utf8'));
-fs.appendFileSync(${JSON.stringify(cwd + "/calls.jsonl")}, JSON.stringify({cli:${JSON.stringify(cli)},role:t.role,chapter:t.chapter})+'\\n');
-if(t.role==='claude' && t.chapter==='cross' && fs.existsSync(${JSON.stringify(cwd + "/fail-cross")})) process.exit(2);
-const body={completed:true,summary:"架空"};
-if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
-else if(t.role==='reading') body.answers=['1','2','3','4'];
-else {
-  body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[];
-  body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'}));
-  body.findings=[];
-  if(t.role==='reader' && t.chapter!=='cross'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;}
-}
-const text=JSON.stringify(body);
-if(args.includes('--log-file')){
-  fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
-  console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:text}}));
-}else{
-  console.log(JSON.stringify({session_id:t.input,modelUsage:{'fixture-claude':{}},result:text,is_error:false}));
-}
-`,
-      { mode: 0o700 },
-    );
-  const consent = ["--consent", "本人が代替に同意"];
-  // 原文抽出とグラフ初読を抜けて、詳細＋軽量横断を開放する
-  assert.equal(run("--cli", "agy", "--role", "extract", ...consent, "--all").status, 0);
-  assert.equal(run("--cli", "agy", "--role", "reading", "--all").status, 0);
-
-  // Stage 2 では antigravity と claude にそれぞれ 2 件（c0-c1 と cross）が未完了で並ぶ
-  const agyMissingBefore = progress().tasks.filter(
-    (x) => x.role === "antigravity" && progress().missing.includes(x.file),
-  );
-  assert.equal(agyMissingBefore.length, 2);
-  const callsCount = () =>
-    readFileSync(cwd + "/calls.jsonl", "utf8").trim().split("\n").length;
-  const beforeAgyCalls = callsCount();
-  assert.equal(run("--cli", "agy", "--role", "antigravity", "--all").status, 0);
-  assert.equal(callsCount() - beforeAgyCalls, 2);
-  assert.equal(
-    progress().tasks.filter(
-      (x) => x.role === "antigravity" && progress().missing.includes(x.file),
-    ).length,
-    0,
-  );
-  // 未完了が0件の状態で再度 --all を呼んでも追加実行せず終了コード0
-  const afterAgyCalls = callsCount();
-  const noop = run("--cli", "agy", "--role", "antigravity", "--all");
-  assert.equal(noop.status, 0);
-  assert.match(noop.stdout, /この段階で実行できる未完了分はありません/);
-  assert.equal(callsCount(), afterAgyCalls);
-
-  // 2件目（cross）で失敗させ、1件目の完了結果が保持されたまま停止することを確認
-  writeFileSync(cwd + "/fail-cross", "1");
-  const claudeMissingBefore = progress().tasks.filter(
-    (x) => x.role === "claude" && progress().missing.includes(x.file),
-  );
-  assert.equal(claudeMissingBefore.length, 2);
-  const partial = run("--cli", "claude", "--role", "claude", "--all");
-  assert.equal(partial.status, 1);
-  const claudeMissingMid = progress().tasks.filter(
-    (x) => x.role === "claude" && progress().missing.includes(x.file),
-  );
-  assert.equal(claudeMissingMid.length, 1);
-  assert.equal(claudeMissingMid[0].chapter, "cross");
-  const doneDetail = claudeMissingBefore.find((x) => x.chapter !== "cross");
-  assert.ok(existsSync(dir + doneDetail.file));
-  assert.ok(existsSync(dir + doneDetail.file + ".sha256.json"));
-
-  // 失敗要因を外して再実行すると残りの1件（cross）だけ完了する
-  rmSync(cwd + "/fail-cross");
-  const beforeResumeCalls = callsCount();
-  assert.equal(run("--cli", "claude", "--role", "claude", "--all").status, 0);
-  assert.equal(callsCount() - beforeResumeCalls, 1);
-  assert.equal(
-    progress().tasks.filter(
-      (x) => x.role === "claude" && progress().missing.includes(x.file),
-    ).length,
-    0,
-  );
 });

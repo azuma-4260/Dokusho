@@ -66,8 +66,8 @@ test("1回の独立レビュー後に修正を機械検証して登録可にし�
         })),
         findings:
           j.role === "codex" &&
-          j.stage === "detail" &&
-          j.chapters?.includes("c0")
+          j.stage === "skeleton" &&
+          j.chapter === "skeleton"
             ? [finding]
             : [],
       };
@@ -77,8 +77,8 @@ test("1回の独立レビュー後に修正を機械検証して登録可にし�
   assert.ok(progress().tasks.every((j) => j.role === "extract"));
   fill();
   run(/独立レビュー実施中/);
-  assert.ok(!progress().tasks.some((j) => j.stage === "skeleton"));
-  assert.ok(progress().tasks.some((j) => j.role === "reading" && j.stage === "detail"));
+  assert.ok(progress().tasks.every((j) => ["extract", "skeleton"].includes(j.stage)));
+  assert.ok(progress().tasks.some((j) => j.role === "reading" && j.stage === "skeleton"));
   fill();
   run(/独立レビュー実施中/);
   const job = progress().tasks.at(-1);
@@ -221,7 +221,7 @@ test("重大な指摘を未解決（hold/retain）やunresolved付きで残し�
           note: "照合済み",
         })),
         findings:
-          j.role === "codex" && j.stage === "detail" && j.chapters?.includes("c0")
+          j.role === "codex" && j.stage === "skeleton" && j.chapter === "skeleton"
             ? [majorFinding, criticalFinding]
             : [],
       });

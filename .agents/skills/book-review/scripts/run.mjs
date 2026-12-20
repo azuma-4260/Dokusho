@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { locate, verify } from "./input.mjs";
-import { leanPlan } from "../../../../scripts/review-evidence.mjs";
-import { plan, digest } from "./plan.mjs";
+import { skeletonPlan } from "../../../../scripts/review-evidence.mjs";
+import { digest } from "./plan.mjs";
 import { collect, save, sum, read, fields, text } from "./jobs.mjs";
 
 const local = (name) => fileURLToPath(new URL(name, import.meta.url));
@@ -24,6 +24,7 @@ function criteria() {
       "../../../../scripts/review-evidence.mjs",
       "../../../../scripts/book-review.mjs",
       "../../../../scripts/review-reuse.mjs",
+      "../../../../scripts/review-skeleton-reuse.mjs",
       "../SKILL.md",
       "../references/checks.md",
       "../references/files.md",
@@ -116,8 +117,7 @@ function review(base, ready) {
   const round = dir + "/r0";
   const hashes = snapshot(round, book, coverage, source);
   validate(round);
-  const scope = plan(book, blocks, coverage, chapters);
-  const assignments = leanPlan(scope, book, blocks, coverage);
+  const assignments = skeletonPlan(book, blocks, chapters);
   const graph = {
     ...book,
     issues: book.issues.filter((x) => x.kind !== "批判"),
@@ -212,27 +212,11 @@ function review(base, ready) {
 
   const roster = read(dir + "/availability.json");
   const reviews = {};
-  const allEntityIds = [
-    ...book.nodes,
-    ...book.edges,
-    ...book.terms,
-    ...book.issues,
-    ...book.sources,
-  ]
-    .map((x) => x.id)
-    .sort();
-  const allBlockIds = blocks.map((b) => b.block).sort();
   for (const role of ["codex", "claude", "antigravity"]) {
     const info = roster[role];
     const assigned = reports.filter((r) => r.role === role);
-    same(assigned.length, assignments[role].length);
-    const coveredIds = [...new Set(assigned.flatMap((r) => r.ids))].sort();
-    const coveredBlocks = [
-      ...new Set(assigned.flatMap((r) => r.blocks)),
-    ].sort();
-    same(coveredIds, allEntityIds);
-    same(coveredBlocks, allBlockIds);
-    ok(assigned.some((r) => r.chapter === "cross"));
+    same(assigned.length, 1);
+    same(assigned[0].chapter, "skeleton");
     fields(info, "destination version");
     same(info.authorized, true);
     if (info.available !== true) {
@@ -253,6 +237,7 @@ function review(base, ready) {
     };
   }
   const record = {
+    reviewScope: "skeleton",
     hashes: finalHashes,
     sourceChecked: true,
     reviews,
@@ -270,6 +255,7 @@ function review(base, ready) {
   const approval = root + "/approval.json";
   renameSync(temp, approval);
   save(ready, {
+    reviewScope: "skeleton",
     round: finalRound,
     approval,
     hashes: finalHashes,

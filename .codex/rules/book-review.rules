@@ -1,0 +1,62 @@
+prefix_rule(
+    pattern=["node", "scripts/book-review.mjs"],
+    decision="allow",
+    justification="Dokusho の独立レビュー進行スクリプトを実行する（送信許可・同意・契約範囲はスクリプト内で検証する）",
+    match=[
+        "node scripts/book-review.mjs 具体と抽象",
+        "node scripts/book-review.mjs 具体と抽象 --cli agy --role antigravity --all",
+    ],
+    not_match=[
+        "node scripts/book-type.mjs",
+    ],
+)
+
+prefix_rule(
+    pattern=["node", ".agents/skills/book-review/scripts/run.mjs"],
+    decision="allow",
+    justification="Dokusho の独立レビュー検査・承認スクリプトを実行する",
+    match=[
+        "node .agents/skills/book-review/scripts/run.mjs 具体と抽象",
+    ],
+    not_match=[
+        "node .agents/skills/book-structure/scripts/run.mjs 具体と抽象",
+    ],
+)
+
+prefix_rule(
+    pattern=["agy", "login", "--status"],
+    decision="allow",
+    justification="Antigravity CLI のログイン状態を確認する",
+    match=[
+        "agy login --status",
+    ],
+    not_match=[
+        "agy login",
+    ],
+)
+
+prefix_rule(
+    pattern=["agy", ["usage", "models"]],
+    decision="allow",
+    justification="Antigravity CLI の利用枠と利用可能なモデル一覧を確認する",
+    match=[
+        "agy usage --json",
+        "agy models",
+    ],
+    not_match=[
+        "agy -p test",
+    ],
+)
+
+prefix_rule(
+    pattern=["claude", "auth", "status"],
+    decision="allow",
+    justification="Claude Code の認証状態を確認する",
+    match=[
+        "claude auth status --json",
+    ],
+    not_match=[
+        "claude -p test",
+        "claude auth login",
+    ],
+)

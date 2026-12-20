@@ -224,21 +224,21 @@ export function collect(dir, seed, blocks, assignments) {
 
   for (const readItem of assignments.reading) {
     const r = task("reading", readItem.chapter, readItem.key, {
-      stage: "detail",
+      stage: readItem.stage,
       chapters: readItem.chapters,
       blocks: [],
       ids: readItem.ids,
     });
-    initial[readItem.chapter] = [...initial[readItem.chapter], r];
+    initial[readItem.chapter] = [...(initial[readItem.chapter] ?? []), r];
   }
   if (pending().length) return result("独立レビュー実施中", "reading");
 
   for (const role of roles) {
     for (const item of assignments[role]) {
-      const prior = item.chapter === "cross" ? initial : initial[item.chapter];
+      const prior = role === "reader" ? initial[item.chapter] : initial;
       task(role, item.chapter, [item.key, prior], item);
     }
   }
-  if (pending().length) return result("独立レビュー実施中", "detail");
-  return result(waiting ? "未解決事項による保留" : "統合", "detail");
+  if (pending().length) return result("独立レビュー実施中", "skeleton");
+  return result(waiting ? "未解決事項による保留" : "統合", "skeleton");
 }

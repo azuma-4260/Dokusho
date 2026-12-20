@@ -1,5 +1,6 @@
-import { context, evidenceBook, estimate } from "./review-evidence.mjs";
+import { context, evidenceBook, estimate, skeletonPlan } from "./review-evidence.mjs";
 import { reuseExtract } from "./review-reuse.mjs";
+import { reuseSkeleton } from "./review-skeleton-reuse.mjs";
 import { verify } from "../.agents/skills/book-review/scripts/input.mjs";
 
 import { spawnSync } from "node:child_process";
@@ -211,7 +212,7 @@ function prepare(ctx, task, folder) {
         (r) => need.has(r.block) || local.has(r.block.split(".")[0]),
       ),
     );
-    if (role === "antigravity" && (chapter !== "cross" || requested.length))
+    if (role === "antigravity" && requested.length)
       attach(
         ctx,
         folder,
@@ -225,7 +226,7 @@ function prepare(ctx, task, folder) {
     if (prior) {
       for (const p of ctx.tasks.filter(
         (p) =>
-          p.role === prior && (chapter === "cross" || p.chapter === chapter),
+          p.role === prior && (prior === "extract" || p.chapter === chapter),
       )) {
         const key = prior === "extract" ? "claims" : "answers";
         save(
@@ -250,12 +251,9 @@ function prepare(ctx, task, folder) {
           (task.watchItems?.length
             ? "task.watchItemsの各IDについてchecks配列（{id,verdict(ok/issue/unchecked),block,quoteRange:[start,end],note}）を必須とする。verdictがuncheckedのIDはunchecked配列にも入れ、ok/issueでは該当段落rawのUTF-16位置quoteRangeを示す。"
             : "");
-  const scopeNote =
-    chapter === "cross" && role !== "extract"
-      ? "軽量横断（cross-light）では複数章にまたがる要素、グループ境界エッジ、全用語stages、全AI補完、issues、rootsに絞って検査する。単章の通常詳細ノードが含まれないことを欠落・参照切れとみなさないこと。"
-      : chapter !== "cross" && role !== "extract"
-        ? "章グループの入力ファイルは担当範囲（task.idsと関連段落・前後境界）だけに絞っているため、roots・children・他章側のrefs等に含まれる範囲外の他章IDを参照切れとみなさないこと（章間横断はcross-lightで検査する）。"
-        : "";
+  const scopeNote = chapter === "skeleton"
+    ? "書籍の骨格を対象とする。最上位命題、最上位接続、用語、問題点を確認する。配布対象外の下位要素が含まれないことを欠落や参照切れとみなさない。"
+    : "";
   const blockNote =
     role !== "reading"
       ? "blocksでcleanを省いた行はrawと同一、flagsを省いた行は空配列とする。"
@@ -303,7 +301,7 @@ function prepare(ctx, task, folder) {
     detail +
     scopeNote +
     (task.quotes
-      ? "担当章はchapters。Aが全段落を照合し、Cが除外段落と各章の画像を確認する。横断では章間の関係と主要論証に集中する。quoteRangeは対応段落rawのUTF-16開始位置と終了位置（末尾を含まない）。本文がない出典は位置のみ。例外的に遠方参照で根拠が不足する場合のみ、1回を上限としてcompleted:falseとneedBlocks（追加で必要な段落ID配列）を返す。提示された原文・引用で判断できない場合にsourceCheckedをtrueにしない。横断で画像の再確認が必要な場合も該当段落を要求する。"
+      ? "骨格の主張と接続を、配布した段落と出典に照らす。quoteRangeは対応段落rawのUTF-16開始位置と終了位置（末尾を含まない）。例外的に根拠が不足するときは、1回を上限としてcompleted:falseとneedBlocks（追加で必要な段落ID配列）を返す。画像の確認が必要な場合も該当段落を要求する。"
       : "") +
     blockNote +
     closing;
@@ -571,6 +569,7 @@ function main() {
 
       estimate: preview,
       "reuse-extract": reuse,
+      "reuse-skeleton": archived,
     },
     positionals,
   } = parseArgs({
@@ -578,6 +577,7 @@ function main() {
     options: {
       estimate: { type: "boolean" },
       "reuse-extract": { type: "string" },
+      "reuse-skeleton": { type: "string" },
       cli: { type: "string" },
       role: { type: "string" },
       consent: { type: "string" },
@@ -594,7 +594,7 @@ function main() {
   mkdirSync(lock);
   try {
     if (preview) {
-      ok(!cli && !role && !model && !effort && !consent && !all);
+      ok(!cli && !role && !model && !effort && !consent && !all && !archived);
       const { work } = verify(base);
       const blocks = rows(join(work, "blocks.jsonl"));
       const chapters = read(join(base, "map.json")).chapters.map((c) => c.id);
@@ -603,6 +603,7 @@ function main() {
         blocks,
         rows(join(work, "coverage.jsonl")),
         chapters,
+        { skeleton: true },
       );
       const groups = groupChapters(blocks, chapters);
       const reusable = reuse
@@ -633,8 +634,22 @@ function main() {
       );
       return;
     }
-    if (reuse) ok(!cli && !role && !model && !effort && !consent && !all);
+    if (reuse || archived) ok(!cli && !role && !model && !effort && !consent && !all && !(reuse && archived));
     let ctx = refresh(title, base);
+    if (archived) {
+      const assignments = skeletonPlan(
+        read(join(ctx.work, "book.json")),
+        rows(join(ctx.work, "blocks.jsonl")),
+        read(join(base, "map.json")).chapters.map((chapter) => chapter.id),
+      );
+      let imported = 0;
+      for (let count; (count = reuseSkeleton(ctx, archived, assignments));) {
+        imported += count;
+        ctx = refresh(title, base);
+      }
+      console.log("骨格の記録を再利用", imported);
+      return;
+    }
     if (reuse) {
       console.log("再利用", reuseExtract(ctx, reuse));
       refresh(title, base);

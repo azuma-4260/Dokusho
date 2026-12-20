@@ -1,0 +1,4 @@
+interface:
+  display_name: "書籍の登録"
+  short_description: "レビュー済みの一冊について容量とメモの移行を確認し、本棚に登録する"
+  default_prompt: "$book-register で指定した一冊を登録できるか事前確認だけしてください。"
