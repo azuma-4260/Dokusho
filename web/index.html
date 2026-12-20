@@ -17,8 +17,11 @@
   <section aria-label="書籍" id="books"></section>
 </main>
 <dialog aria-labelledby="title">
-  <h2 id="title"></h2>
-  <div aria-live="polite" id="detail"></div>
-  <form method="dialog"><button>閉じる</button></form>
+  <div class="reader-header">
+    <nav class="reader-bar" aria-label="読書の操作"></nav>
+    <h2 id="title"></h2>
+    <form method="dialog"><button>閉じる</button></form>
+  </div>
+  <div id="detail"></div>
 </dialog>
 </html>
