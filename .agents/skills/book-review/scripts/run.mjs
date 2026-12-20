@@ -12,22 +12,18 @@ import {
 import { fileURLToPath } from "node:url";
 import { locate, verify } from "./input.mjs";
 import { leanPlan } from "../../../../scripts/review-evidence.mjs";
-import { plan, digest } from "./plan.mjs";
+import { plan, digest, computeImpact } from "./plan.mjs";
 import { collect, save, sum, read, fields, text } from "./jobs.mjs";
 
 const local = (name) => fileURLToPath(new URL(name, import.meta.url));
 const cli = local("../../../../cli/validate-command.ts");
-const lean = process.argv[3] === "--lean";
+
 function criteria() {
   return digest(
     [
-      ...(lean
-        ? [
-            "../../../../scripts/review-evidence.mjs",
-            "../../../../scripts/book-review.mjs",
-            "../../../../scripts/review-reuse.mjs",
-          ]
-        : []),
+      "../../../../scripts/review-evidence.mjs",
+      "../../../../scripts/book-review.mjs",
+      "../../../../scripts/review-reuse.mjs",
       "../SKILL.md",
       "../references/checks.md",
       "../references/files.md",
@@ -111,25 +107,29 @@ function review(base, ready) {
   const chapters = read(base + "/map.json").chapters.map((x) => x.id);
   const source = readFileSync(work + "/blocks.jsonl", "utf8");
   const blocks = rows(work + "/blocks.jsonl");
-  const names = new Set(blocks.map((b) => b.block));
   let current = {
     book: read(work + "/book.json"),
     coverage: rows(work + "/coverage.jsonl"),
   };
   let previous = null;
+  let skeletonClearedId = null;
   const history = new Map(),
     visited = new Set(),
-    pastSessions = new Map();
+    pastSessions = new Map(),
+    acceptedFixes = new Map(),
+    retestHistory = new Map();
   for (let n = 0; ; n++) {
     const { book, coverage } = current;
     const id = digest(current);
-    ok(!visited.has(id));
-    visited.add(id);
+    const skeletonCleared = skeletonClearedId === id;
+    const stateKey = id + ":" + (skeletonCleared ? "detail" : "skeleton");
+    ok(!visited.has(stateKey));
+    visited.add(stateKey);
     const round = dir + "/r" + n;
     const hashes = snapshot(round, book, coverage, source);
     validate(round);
     const scope = plan(book, blocks, coverage, chapters);
-    const assignments = lean ? leanPlan(scope, book, blocks, coverage) : null;
+    const assignments = leanPlan(scope, book, blocks, coverage);
     const graph = {
       ...book,
       issues: book.issues.filter((x) => x.kind !== "批判"),
@@ -137,10 +137,16 @@ function review(base, ready) {
     };
     save(round + "/graph.json", graph);
     save(root + "/status.json", { state: "機械検証済み", dir, round, hashes });
-    const group = collect(dir, scope, seed, names, previous, assignments);
+    const group = collect(dir, seed, blocks, previous, assignments, {
+      skeletonCleared,
+    });
     save(round + "/progress.json", read(dir + "/progress.json"));
-    const { phase, count, done, findings, signature, reports } = group;
-    const key = digest([id, signature, previous]);
+    const { phase, stage, count, done, findings, signature, reports, retestRecords } = group;
+    const key = digest([id, stage, signature, previous]);
+    for (const rec of retestRecords ?? []) {
+      if (!retestHistory.has(rec.id)) retestHistory.set(rec.id, new Map());
+      retestHistory.get(rec.id).set(rec.role, { ...rec, round: "r" + n });
+    }
     for (const [session, file] of group.sessions) {
       if (pastSessions.has(session)) same(pastSessions.get(session), file);
       pastSessions.set(session, file);
@@ -150,6 +156,7 @@ function review(base, ready) {
         state,
         dir,
         round,
+        stage,
         hashes,
         key,
         count,
@@ -159,7 +166,7 @@ function review(base, ready) {
       if (state !== "登録可") process.exitCode = 1;
     };
     if (phase !== "統合") return status(phase);
-    save(round + "/findings.json", { key, findings });
+    save(round + "/findings.json", { key, stage, findings });
     const decisionFile = round + "/decision.json";
     if (!existsSync(decisionFile)) return status("修正・再検査待ち");
     const decision = read(decisionFile);
@@ -222,24 +229,78 @@ function review(base, ready) {
       ok(changes.length);
       ok(!visited.has(digest(next)));
       validateNext(next, source, dir);
-      const updated = plan(next.book, blocks, next.coverage, chapters);
-      const affected = Object.keys(scope).filter(
-        (c) => scope[c].key !== updated[c].key,
+      const impact = computeImpact(
+        current,
+        next,
+        blocks,
+        assignments.groups,
+        fixes,
+        findings,
       );
-      ok(affected.includes("cross"));
-      save(round + "/changes.json", { changes, affected, fixes });
+      ok(
+        impact.affectedGroups.length > 0 ||
+          impact.skeletonAffected ||
+          impact.crossAffected,
+      );
+      save(round + "/changes.json", { changes, impact, fixes });
       if (!existsSync(seal)) save(seal, commit);
-      previous = { fixes, editor: decision.editor, commit };
+      for (const fixId of fixes) {
+        acceptedFixes.set(fixId, { editor: decision.editor, round: "r" + n });
+      }
+      previous = {
+        fixes,
+        editor: decision.editor,
+        commit,
+        stage,
+        impact,
+      };
+      skeletonClearedId = null;
       current = next;
       continue;
     }
     ok(!decision.next);
+    if (stage === "skeleton") {
+      if (!existsSync(seal)) save(seal, commit);
+      skeletonClearedId = id;
+      continue;
+    }
     const roster = read(dir + "/availability.json");
     const reviews = {};
+    const allEntityIds = [
+      ...book.nodes,
+      ...book.edges,
+      ...book.terms,
+      ...book.issues,
+      ...book.sources,
+    ]
+      .map((x) => x.id)
+      .sort();
+    const allBlockIds = blocks.map((b) => b.block).sort();
+    const completionLedger = {
+      round: "r" + n,
+      hashes,
+      roles: {},
+      retests: {},
+    };
     for (const role of ["codex", "claude", "antigravity"]) {
       const info = roster[role];
       const assigned = reports.filter((r) => r.role === role);
-      same(assigned.length, assignments?.[role].length ?? chapters.length + 1);
+      same(assigned.length, assignments[role].length + 1);
+      const coveredIds = [...new Set(assigned.flatMap((r) => r.ids))].sort();
+      const coveredBlocks = [
+        ...new Set(assigned.flatMap((r) => r.blocks)),
+      ].sort();
+      same(coveredIds, allEntityIds);
+      same(coveredBlocks, allBlockIds);
+      ok(assigned.some((r) => r.chapter === "skeleton"));
+      ok(assigned.some((r) => r.chapter === "cross"));
+      completionLedger.roles[role] = {
+        tasks: assigned.length,
+        entitiesCovered: coveredIds.length,
+        blocksCovered: coveredBlocks.length,
+        skeletonChecked: true,
+        crossLightChecked: true,
+      };
       fields(info, "destination version");
       same(info.authorized, true);
       if (info.available !== true) {
@@ -259,6 +320,25 @@ function review(base, ready) {
         executors: [...new Set(assigned.map((r) => r.cli))],
       };
     }
+    for (const [fixId, meta] of acceptedFixes) {
+      const byRole = retestHistory.get(fixId);
+      ok(byRole, "採用指摘の再検査記録がありません: " + fixId);
+      completionLedger.retests[fixId] = {};
+      for (const role of ["codex", "claude", "antigravity"]) {
+        const rec = byRole.get(role);
+        ok(
+          rec && rec.passed === true && rec.session !== meta.editor,
+          "独立再検査が未合格です: " + fixId + " " + role,
+        );
+        completionLedger.retests[fixId][role] = {
+          round: rec.round,
+          chapter: rec.chapter,
+          session: rec.session,
+          passed: rec.passed,
+        };
+      }
+    }
+    save(round + "/completion-ledger.json", completionLedger);
     const record = {
       hashes,
       sourceChecked: true,
@@ -272,7 +352,9 @@ function review(base, ready) {
     same(seed, digest([fingerprint, criteria()]));
     same(snapshot(round, book, coverage, source), hashes);
     same(
-      collect(dir, scope, seed, names, previous, assignments).signature,
+      collect(dir, seed, blocks, previous, assignments, {
+        skeletonCleared,
+      }).signature,
       signature,
     );
     same(commit, digest([key, read(decisionFile)]));
@@ -298,6 +380,7 @@ function validateNext(next, source, dir) {
   validate(path);
 }
 function main() {
+  ok(process.argv.length === 3);
   const base = locate(process.argv[2]);
   const lock = base + "/.book-review.lock";
   mkdirSync(lock);

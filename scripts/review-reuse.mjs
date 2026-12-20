@@ -35,19 +35,16 @@ export function reuseExtract(ctx, version, { preview = false } = {}) {
   );
   const pending = [];
   const sessions = new Set();
-  for (const t of ctx.tasks.filter((t) => t.role === "extract" && !t.output)) {
-    const p = prior.find((p) => p.chapter === t.chapter);
-    if (!p) continue;
-    same(p.blocks, t.blocks);
-    same(p.input, digest([basename(dir), "extract", t.chapter, t.blocks]));
-    same(p.file, "extract/" + t.chapter + "-" + p.input + ".json");
+  function verifyPrior(p) {
+    same(p.input, digest([basename(dir), "extract", p.chapter, p.blocks]));
+    same(p.file, "extract/" + p.chapter + "-" + p.input + ".json");
     const path = join(dir, p.file),
       row = read(path);
     same(sum(path), p.output);
     same(read(path + ".sha256.json").output, p.output);
     same(row.completed, true);
     same(row.input, p.input);
-    same(row.blocks.slice().sort(), t.blocks.slice().sort());
+    same(row.blocks.slice().sort(), p.blocks.slice().sort());
     same(row.ids, []);
     for (const key of [
       "session",
@@ -62,30 +59,97 @@ export function reuseExtract(ctx, version, { preview = false } = {}) {
     sessions.add(row.session);
     ok(!/^(unknown|不明|未確認)$/i.test(row.model));
     if (row.cli !== "codex") ok(text(row.consent) && text(row.unavailable));
-    ok(t.blocks.every((b) => text(row.claims[b])));
+    ok(p.blocks.every((b) => text(row.claims[b])));
     const proof = realpathSync(resolve(dir, row.proof));
     ok(proof.startsWith(realpathSync(dir) + sep));
+    return { p, path, row, proof };
+  }
+  for (const t of ctx.tasks.filter((t) => t.role === "extract" && !t.output)) {
+    const exact = prior.find((p) => p.chapter === t.chapter);
+    let matched = null;
+    if (exact) {
+      same(exact.blocks, t.blocks);
+      matched = [verifyPrior(exact)];
+    } else {
+      const chapters = t.chapters ?? t.chapter.split("-");
+      const found = chapters.map((ch) => prior.find((p) => p.chapter === ch));
+      if (!found.every(Boolean)) continue;
+      const mergedBlocks = found.flatMap((p) => p.blocks);
+      same(mergedBlocks, t.blocks);
+      matched = found.map((p) => verifyPrior(p));
+    }
     if (preview) {
       pending.push(t.chapter);
       continue;
     }
     const target = join(ctx.dir, t.file);
     ok(!existsSync(target) && !existsSync(target + ".sha256.json"));
-    pending.push([
-      target,
-      {
-        ...row,
+    const scopeHash = digest([[], [...t.blocks].sort()]);
+    if (matched.length === 1) {
+      const { p, path, row, proof } = matched[0];
+      pending.push([
+        target,
+        {
+          ...row,
+          blocks: t.blocks,
+          ids: [],
+          scopeHash,
+          input: t.input,
+          proof: relative(ctx.dir, proof),
+          reusedFrom: {
+            version,
+            input: p.input,
+            output: p.output,
+            file: relative(ctx.dir, path),
+            proofHash: sum(proof),
+          },
+        },
+      ]);
+    } else {
+      const claims = {};
+      for (const { p, row } of matched) {
+        for (const b of p.blocks) claims[b] = row.claims[b];
+      }
+      const first = matched[0];
+      const sub = matched.find((m) => m.row.cli !== "codex");
+      const mergedRow = {
         input: t.input,
-        proof: relative(ctx.dir, proof),
+        blocks: t.blocks,
+        ids: [],
+        scopeHash,
+        completed: true,
+        cli: sub ? sub.row.cli : first.row.cli,
+        model: first.row.model,
+        version: first.row.version,
+        effort: first.row.effort ?? "default",
+        session:
+          "reused:" +
+          version +
+          ":" +
+          t.chapter +
+          ":" +
+          digest(matched.map((m) => m.row.session)).slice(0, 16),
+        proof: relative(ctx.dir, first.proof),
+        summary: matched.map((m) => m.row.summary).join(" / "),
+        claims,
         reusedFrom: {
           version,
-          input: p.input,
-          output: p.output,
-          file: relative(ctx.dir, path),
-          proofHash: sum(proof),
+          sources: matched.map(({ p, path, proof, row }) => ({
+            chapter: p.chapter,
+            session: row.session,
+            input: p.input,
+            output: p.output,
+            file: relative(ctx.dir, path),
+            proofHash: sum(proof),
+          })),
         },
-      },
-    ]);
+      };
+      if (sub) {
+        mergedRow.unavailable = sub.row.unavailable;
+        mergedRow.consent = sub.row.consent;
+      }
+      pending.push([target, mergedRow]);
+    }
   }
   if (preview) return pending;
   for (const [file, row] of pending) save(file, row);
