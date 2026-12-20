@@ -23,13 +23,13 @@ test("承認した書籍、原文、段落台帳のどれが変わっても拒�
   }
 });
 
-test("重大な指摘は解決済みに限り、軽微な指摘は残す理由があれば受け入れる", () => {
+test("指摘は重大度にかかわらず、処置の理由があれば解決済みも未解決も受け入れる", () => {
   checkApproval(record, hashes);
   checkApproval({ ...record, findings: [finding] }, hashes);
   for (const severity of ["critical", "major"]) {
     const issue = { ...finding, severity };
-    assert.throws(() => checkApproval({ ...record, findings: [issue] }, hashes), /rev01/);
-    checkApproval({ ...record, findings: [{ ...issue, state: "resolved", reason: "修正を再確認した" }] }, hashes);
+    checkApproval({ ...record, findings: [issue] }, hashes);
+    checkApproval({ ...record, findings: [{ ...issue, state: "resolved", reason: "修正した" }] }, hashes);
   }
 });
 

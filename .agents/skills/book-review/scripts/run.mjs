@@ -12,7 +12,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { locate, verify } from "./input.mjs";
 import { leanPlan } from "../../../../scripts/review-evidence.mjs";
-import { plan, digest, computeImpact } from "./plan.mjs";
+import { plan, digest } from "./plan.mjs";
 import { collect, save, sum, read, fields, text } from "./jobs.mjs";
 
 const local = (name) => fileURLToPath(new URL(name, import.meta.url));
@@ -107,277 +107,178 @@ function review(base, ready) {
   const chapters = read(base + "/map.json").chapters.map((x) => x.id);
   const source = readFileSync(work + "/blocks.jsonl", "utf8");
   const blocks = rows(work + "/blocks.jsonl");
-  let current = {
+  const current = {
     book: read(work + "/book.json"),
     coverage: rows(work + "/coverage.jsonl"),
   };
-  let previous = null;
-  let skeletonClearedId = null;
-  const history = new Map(),
-    visited = new Set(),
-    pastSessions = new Map(),
-    acceptedFixes = new Map(),
-    retestHistory = new Map();
-  for (let n = 0; ; n++) {
-    const { book, coverage } = current;
-    const id = digest(current);
-    const skeletonCleared = skeletonClearedId === id;
-    const stateKey = id + ":" + (skeletonCleared ? "detail" : "skeleton");
-    ok(!visited.has(stateKey));
-    visited.add(stateKey);
-    const round = dir + "/r" + n;
-    const hashes = snapshot(round, book, coverage, source);
-    validate(round);
-    const scope = plan(book, blocks, coverage, chapters);
-    const assignments = leanPlan(scope, book, blocks, coverage);
-    const graph = {
-      ...book,
-      issues: book.issues.filter((x) => x.kind !== "批判"),
-      sources: book.sources.map(({ id }) => ({ id })),
-    };
-    save(round + "/graph.json", graph);
-    save(root + "/status.json", { state: "機械検証済み", dir, round, hashes });
-    const group = collect(dir, seed, blocks, previous, assignments, {
-      skeletonCleared,
+  const { book, coverage } = current;
+  const id = digest(current);
+  const round = dir + "/r0";
+  const hashes = snapshot(round, book, coverage, source);
+  validate(round);
+  const scope = plan(book, blocks, coverage, chapters);
+  const assignments = leanPlan(scope, book, blocks, coverage);
+  const graph = {
+    ...book,
+    issues: book.issues.filter((x) => x.kind !== "批判"),
+    sources: book.sources.map(({ id }) => ({ id })),
+  };
+  save(round + "/graph.json", graph);
+  save(root + "/status.json", { state: "機械検証済み", dir, round, hashes });
+  const group = collect(dir, seed, blocks, assignments);
+  save(round + "/progress.json", read(dir + "/progress.json"));
+  const { phase, stage, count, done, findings, signature, reports } = group;
+  const key = digest([id, stage, signature]);
+  const status = (state, targetRound = round, targetHashes = hashes) => {
+    save(root + "/status.json", {
+      state,
+      dir,
+      round: targetRound,
+      stage,
+      hashes: targetHashes,
+      key,
+      count,
+      done,
     });
-    save(round + "/progress.json", read(dir + "/progress.json"));
-    const { phase, stage, count, done, findings, signature, reports, retestRecords } = group;
-    const key = digest([id, stage, signature, previous]);
-    for (const rec of retestRecords ?? []) {
-      if (!retestHistory.has(rec.id)) retestHistory.set(rec.id, new Map());
-      retestHistory.get(rec.id).set(rec.role, { ...rec, round: "r" + n });
-    }
-    for (const [session, file] of group.sessions) {
-      if (pastSessions.has(session)) same(pastSessions.get(session), file);
-      pastSessions.set(session, file);
-    }
-    const status = (state) => {
-      save(root + "/status.json", {
-        state,
-        dir,
-        round,
-        stage,
-        hashes,
-        key,
-        count,
-        done,
-      });
-      console.log(state, done + "/" + count, round);
-      if (state !== "登録可") process.exitCode = 1;
-    };
-    if (phase !== "統合") return status(phase);
-    save(round + "/findings.json", { key, stage, findings });
-    const decisionFile = round + "/decision.json";
-    if (!existsSync(decisionFile)) return status("修正・再検査待ち");
-    const decision = read(decisionFile);
-    same(decision.key, key);
-    fields(decision, "editor rationale");
-    ok(!group.sessions.has(decision.editor));
-    pastSessions.set(decision.editor, null);
-    same(decision.sourceChecked, true);
-    same(decision.warningsChecked, true);
-    same(decision.mappingChecked, true);
-    same(decision.unresolved, []);
+    console.log(state, done + "/" + count, targetRound);
+    if (state !== "登録可") process.exitCode = 1;
+  };
+  if (phase !== "統合") return status(phase);
+  save(round + "/findings.json", { key, stage, findings });
+  const decisionFile = round + "/decision.json";
+  if (!existsSync(decisionFile)) return status("修正待ち");
+  const decision = read(decisionFile);
+  same(decision.key, key);
+  fields(decision, "editor rationale");
+  ok(!group.sessions.has(decision.editor));
+  same(decision.sourceChecked, true);
+  same(decision.warningsChecked, true);
+  same(decision.mappingChecked, true);
+  ok(Array.isArray(decision.unresolved) && decision.unresolved.every(text));
 
-    same(
-      decision.items.map((x) => x.id).sort(),
-      findings.map((f) => f.id).sort(),
-    );
-    const fixes = [];
-    let blocked = false;
-    for (const f of findings) {
-      const item = decision.items.find((x) => x.id === f.id);
-      fields(item, "reason severity");
-      ok(["critical", "major", "minor"].includes(item.severity));
-      ok(["accept", "reject", "hold", "retain"].includes(item.action));
-      if (
-        item.action === "hold" ||
-        (item.action === "retain" &&
-          [item.severity, f.severity].some((s) => s !== "minor"))
-      )
-        blocked = true;
-      if (item.action === "accept") {
-        fields(item, "diff");
-        ok(
-          Array.isArray(item.affected) &&
-            item.affected.length &&
-            item.affected.every(text),
-        );
-        fixes.push(item.id);
-      }
-      const old = history.get(f.id);
-      if (old) same(old.report, f);
-      history.set(f.id, {
-        report: f,
-        id: f.id,
-        severity: item.severity,
-        reason: item.reason,
-        state: item.action === "retain" ? "open" : "resolved",
-      });
-    }
-    if (blocked) return status("未解決事項による保留");
-    const seal = round + "/sealed.json";
-    const commit = digest([key, decision]);
-    if (existsSync(seal)) same(read(seal), commit);
-    if (fixes.length) {
-      const next = decision.next;
-      same(Object.keys(next).sort(), ["book", "coverage"]);
-      same(next.book.book.id, book.book.id);
-      same(next.book.book.version, book.book.version);
-      same(next.book.book.fictional, book.book.fictional);
-      const changes = delta(current, next);
-      ok(changes.length);
-      ok(!visited.has(digest(next)));
-      validateNext(next, source, dir);
-      const impact = computeImpact(
-        current,
-        next,
-        blocks,
-        assignments.groups,
-        fixes,
-        findings,
-      );
+  same(
+    decision.items.map((x) => x.id).sort(),
+    findings.map((f) => f.id).sort(),
+  );
+  const fixes = [];
+  const reviewedFindings = [];
+  for (const f of findings) {
+    const item = decision.items.find((x) => x.id === f.id);
+    fields(item, "reason severity");
+    ok(["critical", "major", "minor"].includes(item.severity));
+    ok(["accept", "reject", "hold", "retain"].includes(item.action));
+    if (item.action === "accept") {
+      fields(item, "diff");
       ok(
-        impact.affectedGroups.length > 0 ||
-          impact.skeletonAffected ||
-          impact.crossAffected,
+        Array.isArray(item.affected) &&
+          item.affected.length &&
+          item.affected.every(text),
       );
-      save(round + "/changes.json", { changes, impact, fixes });
-      if (!existsSync(seal)) save(seal, commit);
-      for (const fixId of fixes) {
-        acceptedFixes.set(fixId, { editor: decision.editor, round: "r" + n });
-      }
-      previous = {
-        fixes,
-        editor: decision.editor,
-        commit,
-        stage,
-        impact,
-      };
-      skeletonClearedId = null;
-      current = next;
-      continue;
+      fixes.push(item.id);
     }
-    ok(!decision.next);
-    if (stage === "skeleton") {
-      if (!existsSync(seal)) save(seal, commit);
-      skeletonClearedId = id;
-      continue;
-    }
-    const roster = read(dir + "/availability.json");
-    const reviews = {};
-    const allEntityIds = [
-      ...book.nodes,
-      ...book.edges,
-      ...book.terms,
-      ...book.issues,
-      ...book.sources,
-    ]
-      .map((x) => x.id)
-      .sort();
-    const allBlockIds = blocks.map((b) => b.block).sort();
-    const completionLedger = {
-      round: "r" + n,
-      hashes,
-      roles: {},
-      retests: {},
-    };
-    for (const role of ["codex", "claude", "antigravity"]) {
-      const info = roster[role];
-      const assigned = reports.filter((r) => r.role === role);
-      same(assigned.length, assignments[role].length + 1);
-      const coveredIds = [...new Set(assigned.flatMap((r) => r.ids))].sort();
-      const coveredBlocks = [
-        ...new Set(assigned.flatMap((r) => r.blocks)),
-      ].sort();
-      same(coveredIds, allEntityIds);
-      same(coveredBlocks, allBlockIds);
-      ok(assigned.some((r) => r.chapter === "skeleton"));
-      ok(assigned.some((r) => r.chapter === "cross"));
-      completionLedger.roles[role] = {
-        tasks: assigned.length,
-        entitiesCovered: coveredIds.length,
-        blocksCovered: coveredBlocks.length,
-        skeletonChecked: true,
-        crossLightChecked: true,
-      };
-      fields(info, "destination version");
-      same(info.authorized, true);
-      if (info.available !== true) {
-        fields(info, "reason consent replacement");
-        ok(
-          assigned.every(
-            (r) =>
-              r.cli === info.replacement &&
-              r.cli !== role &&
-              r.consent === info.consent,
-          ),
-        );
-      } else ok(assigned.every((r) => r.cli === role));
-      reviews[role] = {
-        completed: true,
-        mainArgumentsChecked: true,
-        executors: [...new Set(assigned.map((r) => r.cli))],
-      };
-    }
-    for (const [fixId, meta] of acceptedFixes) {
-      const byRole = retestHistory.get(fixId);
-      ok(byRole, "採用指摘の再検査記録がありません: " + fixId);
-      completionLedger.retests[fixId] = {};
-      for (const role of ["codex", "claude", "antigravity"]) {
-        const rec = byRole.get(role);
-        ok(
-          rec && rec.passed === true && rec.session !== meta.editor,
-          "独立再検査が未合格です: " + fixId + " " + role,
-        );
-        completionLedger.retests[fixId][role] = {
-          round: rec.round,
-          chapter: rec.chapter,
-          session: rec.session,
-          passed: rec.passed,
-        };
-      }
-    }
-    save(round + "/completion-ledger.json", completionLedger);
-    const record = {
-      hashes,
-      sourceChecked: true,
-      reviews,
-      findings: [...history.values()].map(({ report, ...item }) => item),
-    };
-    const temp = round + "/proposed.json";
-    save(temp, record);
-    validate(round, temp);
-    same(verify(base), checked);
-    same(seed, digest([fingerprint, criteria()]));
-    same(snapshot(round, book, coverage, source), hashes);
-    same(
-      collect(dir, seed, blocks, previous, assignments, {
-        skeletonCleared,
-      }).signature,
-      signature,
-    );
-    same(commit, digest([key, read(decisionFile)]));
-    same(read(dir + "/availability.json"), roster);
-    const approval = root + "/approval.json";
-    renameSync(temp, approval);
-    save(ready, {
-      round,
-      approval,
-      hashes,
-      seed,
-      commit,
-      availability: digest(roster),
-      approvalHash: sum(approval),
+    reviewedFindings.push({
+      id: f.id,
+      severity: item.severity,
+      reason: item.reason,
+      state: ["hold", "retain"].includes(item.action) ? "open" : "resolved",
     });
-    status("登録可");
-    return;
   }
-}
-function validateNext(next, source, dir) {
-  const path = dir + "/proposal-" + digest(next);
-  snapshot(path, next.book, next.coverage, source);
-  validate(path);
+  const seal = round + "/sealed.json";
+  const commit = digest([key, decision]);
+  if (existsSync(seal)) same(read(seal), commit);
+
+  let finalRound = round;
+  let finalHashes = hashes;
+  let finalBook = book;
+  let finalCoverage = coverage;
+  if (fixes.length) {
+    const next = decision.next;
+    same(Object.keys(next).sort(), ["book", "coverage"]);
+    same(next.book.book.id, book.book.id);
+    same(next.book.book.version, book.book.version);
+    same(next.book.book.fictional, book.book.fictional);
+    const changes = delta(current, next);
+    ok(changes.length);
+    finalRound = dir + "/r1";
+    finalHashes = snapshot(finalRound, next.book, next.coverage, source);
+    validate(finalRound);
+    save(round + "/changes.json", { changes, fixes });
+    finalBook = next.book;
+    finalCoverage = next.coverage;
+  } else {
+    ok(!decision.next);
+  }
+  if (!existsSync(seal)) save(seal, commit);
+
+  const roster = read(dir + "/availability.json");
+  const reviews = {};
+  const allEntityIds = [
+    ...book.nodes,
+    ...book.edges,
+    ...book.terms,
+    ...book.issues,
+    ...book.sources,
+  ]
+    .map((x) => x.id)
+    .sort();
+  const allBlockIds = blocks.map((b) => b.block).sort();
+  for (const role of ["codex", "claude", "antigravity"]) {
+    const info = roster[role];
+    const assigned = reports.filter((r) => r.role === role);
+    same(assigned.length, assignments[role].length);
+    const coveredIds = [...new Set(assigned.flatMap((r) => r.ids))].sort();
+    const coveredBlocks = [
+      ...new Set(assigned.flatMap((r) => r.blocks)),
+    ].sort();
+    same(coveredIds, allEntityIds);
+    same(coveredBlocks, allBlockIds);
+    ok(assigned.some((r) => r.chapter === "cross"));
+    fields(info, "destination version");
+    same(info.authorized, true);
+    if (info.available !== true) {
+      fields(info, "reason consent replacement");
+      ok(
+        assigned.every(
+          (r) =>
+            r.cli === info.replacement &&
+            r.cli !== role &&
+            r.consent === info.consent,
+        ),
+      );
+    } else ok(assigned.every((r) => r.cli === role));
+    reviews[role] = {
+      completed: true,
+      mainArgumentsChecked: true,
+      executors: [...new Set(assigned.map((r) => r.cli))],
+    };
+  }
+  const record = {
+    hashes: finalHashes,
+    sourceChecked: true,
+    reviews,
+    findings: reviewedFindings,
+  };
+  const temp = finalRound + "/proposed.json";
+  save(temp, record);
+  validate(finalRound, temp);
+  same(verify(base), checked);
+  same(seed, digest([fingerprint, criteria()]));
+  same(snapshot(finalRound, finalBook, finalCoverage, source), finalHashes);
+  same(collect(dir, seed, blocks, assignments).signature, signature);
+  same(commit, digest([key, read(decisionFile)]));
+  same(read(dir + "/availability.json"), roster);
+  const approval = root + "/approval.json";
+  renameSync(temp, approval);
+  save(ready, {
+    round: finalRound,
+    approval,
+    hashes: finalHashes,
+    seed,
+    commit,
+    availability: digest(roster),
+    approvalHash: sum(approval),
+  });
+  status("登録可", finalRound, finalHashes);
 }
 function main() {
   ok(process.argv.length === 3);

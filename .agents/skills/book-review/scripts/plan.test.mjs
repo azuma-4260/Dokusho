@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { plan, groupChapters, computeImpact } from "./plan.mjs";
+import { plan, groupChapters } from "./plan.mjs";
 const blocks = ["c1", "c2", "c3"].map((c) => ({ block: c + ".p", raw: c }));
 const book = {
   book: { version: 1 },
@@ -144,80 +144,4 @@ test("Unit 2: blocks.jsonlから決定論的に章グループを分割する（
   assert.equal(groups[0].blocks.length, 6);
   assert.equal(groups[2].blocks.length, 1);
   assert.equal(groups[3].blocks.length, 80);
-});
-
-test("Unit 3: computeImpactが修正前後の両グラフから推移的影響範囲（削除・多段波及・共有親・用語stages・台帳変更・循環）を算出する", () => {
-  const chapters = ["c1", "c2", "c3", "c4", "c5"];
-  const bs = chapters.map((c) => ({ block: `${c}.b1`, raw: `${c}本文` }));
-  const groups = groupChapters(bs, chapters, { maxChapters: 1 });
-  const baseBook = {
-    book: { id: "imp", version: 1, overview: "概要", cover: null },
-    roots: ["a", "b", "c", "d", "u"],
-    nodes: [
-      { id: "a", text: "前提A", refs: ["s1"], children: [] },
-      { id: "b", text: "中間B", refs: ["s2"], children: ["shared"] },
-      { id: "shared", text: "共有子", refs: ["s2"], children: [] },
-      { id: "c", text: "結論C", refs: ["s3"], children: [] },
-      { id: "d", text: "別親D", refs: ["s4"], children: ["shared"] },
-      { id: "u", text: "無関係U", refs: ["s5"], children: [] },
-    ],
-    edges: [
-      { id: "e1", scope: "root", parents: ["a"], target: "b", refs: ["s1"] },
-      { id: "e2", scope: "root", parents: ["b"], target: "c", refs: ["s2"] },
-      { id: "ecyc", scope: "root", parents: ["c"], target: "a", refs: ["s3"] },
-    ],
-    terms: [{ id: "t1", name: "語", stages: ["b", "d"], refs: ["s2", "s4"] }],
-    issues: [],
-    sources: bs.map((x, i) => ({ id: "s" + (i + 1), block: x.block })),
-  };
-  const baseCov = bs.map((x, i) => ({
-    block: x.block,
-    status: "採用",
-    ids: [["a", "b", "c", "d", "u"][i]],
-  }));
-
-  const edited = structuredClone(baseBook);
-  edited.nodes[0].text = "前提A修正";
-  const imp1 = computeImpact(
-    { book: baseBook, coverage: baseCov },
-    { book: edited, coverage: baseCov },
-    bs,
-    groups,
-    ["F1"],
-    [{ id: "F1", severity: "major", target: "a", blocks: ["c1.b1"] }],
-  );
-  assert.ok(imp1.impactedIds.includes("c"), "A->B->C の推移波及を拾う");
-  assert.ok(imp1.impactedIds.includes("d"), "用語stagesおよび共有命題経由でDを拾う");
-  assert.ok(!imp1.impactedIds.includes("u"), "無関係ノードUは巻き込まない");
-  assert.ok(imp1.affectedGroups.includes("c3"));
-  assert.ok(!imp1.affectedGroups.includes("c5"));
-  assert.equal(imp1.skeletonAffected, true);
-  assert.equal(imp1.crossAffected, true);
-
-  const deletedEdge = structuredClone(baseBook);
-  deletedEdge.edges = deletedEdge.edges.filter((e) => e.id !== "e2");
-  const imp2 = computeImpact(
-    { book: baseBook, coverage: baseCov },
-    { book: deletedEdge, coverage: baseCov },
-    bs,
-    groups,
-    [],
-    [],
-  );
-  assert.ok(imp2.impactedIds.includes("e2"));
-  assert.ok(imp2.impactedIds.includes("b"));
-  assert.ok(imp2.impactedIds.includes("c"));
-
-  const editedCov = structuredClone(baseCov);
-  editedCov[4] = { block: "c5.b1", status: "余談", why: "除外に変更" };
-  const imp3 = computeImpact(
-    { book: baseBook, coverage: baseCov },
-    { book: baseBook, coverage: editedCov },
-    bs,
-    groups,
-    [],
-    [],
-  );
-  assert.deepEqual(imp3.affectedGroups, ["c5"]);
-  assert.ok(!imp3.affectedGroups.includes("c1"));
 });

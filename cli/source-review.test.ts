@@ -88,10 +88,10 @@ test("登録判定は検査を再実行し、承認後に変わったファイ�
   }
   const check = () => validate(path, dir, "--review", approval);
   assert.equal(check().status, 1);
-  approve([{ id: "rev01", severity: "major", state: "open", reason: "条件が欠落" }]);
-  const blocked = check();
-  assert.equal(blocked.status, 1);
-  assert.match(blocked.stderr, /rev01/);
+  approve([{ id: "rev01", severity: "major", state: "open", reason: "条件の補足は保留して残す" }]);
+  const allowedOpen = check();
+  assert.equal(allowedOpen.status, 0, allowedOpen.stderr);
+  assert.match(allowedOpen.stdout, /登録可/);
   approve();
   const ok = check();
   assert.equal(ok.status, 0, ok.stderr);

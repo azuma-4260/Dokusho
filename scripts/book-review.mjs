@@ -211,10 +211,7 @@ function prepare(ctx, task, folder) {
         (r) => need.has(r.block) || local.has(r.block.split(".")[0]),
       ),
     );
-    if (
-      role === "antigravity" &&
-      ((chapter !== "cross" && chapter !== "skeleton") || requested.length)
-    )
+    if (role === "antigravity" && (chapter !== "cross" || requested.length))
       attach(
         ctx,
         folder,
@@ -228,10 +225,7 @@ function prepare(ctx, task, folder) {
     if (prior) {
       for (const p of ctx.tasks.filter(
         (p) =>
-          p.role === prior &&
-          (chapter === "cross" ||
-            (chapter === "skeleton" && prior === "extract") ||
-            p.chapter === chapter),
+          p.role === prior && (chapter === "cross" || p.chapter === chapter),
       )) {
         const key = prior === "extract" ? "claims" : "answers";
         save(
@@ -252,18 +246,16 @@ function prepare(ctx, task, folder) {
       ? "抽出だけを行う。claimsを対象段落IDから空でない文字列への辞書とする。前後の段落は参考のみ。findingsは出力しない。"
       : role === "reading"
         ? "原文照合前の読解だけを行う。answersは四問順の文字列配列。出典IDの章を使う。findingsは出力しない。"
-        : "今回は照合。sourceChecked、mainArgumentsChecked、unchecked配列、findings配列が必須。指摘はid（担当・章・inputを含む一意のID）、severity（critical/major/minor）、target、blocks（根拠段落ID配列）、finding、evidence、fix、retestを記す。readerの章別はgrades（正確、部分的、欠落、未確認、第三問のみ原著に例なし）、misattributed（整数）も必須。未達と誤帰属は指摘に含める。recheckがあればretestsにid,method,result,passedを記す。" +
+        : "今回は照合。sourceChecked、mainArgumentsChecked、unchecked配列、findings配列が必須。指摘はid（担当・章・inputを含む一意のID）、severity（critical/major/minor）、target、blocks（根拠段落ID配列）、finding、evidence、fixを記す。readerの章別はgrades（正確、部分的、欠落、未確認、第三問のみ原著に例なし）、misattributed（整数）も必須。未達と誤帰属は指摘に含める。" +
           (task.watchItems?.length
             ? "task.watchItemsの各IDについてchecks配列（{id,verdict(ok/issue/unchecked),block,quoteRange:[start,end],note}）を必須とする。verdictがuncheckedのIDはunchecked配列にも入れ、ok/issueでは該当段落rawのUTF-16位置quoteRangeを示す。"
             : "");
   const scopeNote =
-    chapter === "skeleton" && role !== "extract"
-      ? "骨格レビューではbook.jsonの上位部分（roots命題、scope===root接続、terms、issues）だけを対象としているため、下位の子ノードが含まれないことを欠落・参照切れとみなさないこと。"
-      : chapter === "cross" && role !== "extract"
-        ? "軽量横断（cross-light）では複数章にまたがる要素、グループ境界エッジ、全用語stages、全AI補完、issues、rootsに絞って検査する。単章の通常詳細ノードが含まれないことを欠落・参照切れとみなさないこと。"
-        : chapter !== "cross" && role !== "extract"
-          ? "章グループの入力ファイルは担当範囲（task.idsと関連段落・前後境界）だけに絞っているため、roots・children・他章側のrefs等に含まれる範囲外の他章IDを参照切れとみなさないこと（章間横断はcross-lightで検査する）。"
-          : "";
+    chapter === "cross" && role !== "extract"
+      ? "軽量横断（cross-light）では複数章にまたがる要素、グループ境界エッジ、全用語stages、全AI補完、issues、rootsに絞って検査する。単章の通常詳細ノードが含まれないことを欠落・参照切れとみなさないこと。"
+      : chapter !== "cross" && role !== "extract"
+        ? "章グループの入力ファイルは担当範囲（task.idsと関連段落・前後境界）だけに絞っているため、roots・children・他章側のrefs等に含まれる範囲外の他章IDを参照切れとみなさないこと（章間横断はcross-lightで検査する）。"
+        : "";
   const blockNote =
     role !== "reading"
       ? "blocksでcleanを省いた行はrawと同一、flagsを省いた行は空配列とする。"
@@ -553,8 +545,9 @@ function one(ctx, task, cli, consent, title, effort, selectedModel) {
     rosterUpdated = true;
   }
   save(target, result);
+  let next;
   try {
-    const next = refresh(title, ctx.base);
+    next = refresh(title, ctx.base);
     ok(!next.missing.includes(task.file));
   } catch (e) {
     if (!existsSync(target + ".sha256.json")) {
@@ -563,6 +556,7 @@ function one(ctx, task, cli, consent, title, effort, selectedModel) {
     }
     throw e;
   }
+  return next;
 }
 
 function main() {
@@ -573,6 +567,7 @@ function main() {
       consent,
       effort,
       model,
+      all,
 
       estimate: preview,
       "reuse-extract": reuse,
@@ -588,6 +583,7 @@ function main() {
       consent: { type: "string" },
       effort: { type: "string" },
       model: { type: "string" },
+      all: { type: "boolean" },
     },
   });
 
@@ -598,7 +594,7 @@ function main() {
   mkdirSync(lock);
   try {
     if (preview) {
-      ok(!cli && !role && !model && !effort && !consent);
+      ok(!cli && !role && !model && !effort && !consent && !all);
       const { work } = verify(base);
       const blocks = rows(join(work, "blocks.jsonl"));
       const chapters = read(join(base, "map.json")).chapters.map((c) => c.id);
@@ -637,22 +633,28 @@ function main() {
       );
       return;
     }
-    if (reuse) ok(!cli && !role && !model && !effort && !consent);
-    const ctx = refresh(title, base);
+    if (reuse) ok(!cli && !role && !model && !effort && !consent && !all);
+    let ctx = refresh(title, base);
     if (reuse) {
       console.log("再利用", reuseExtract(ctx, reuse));
       refresh(title, base);
       return;
     }
-    if (!cli && !role && !consent && !effort && !model) return;
+    if (!cli && !role && !consent && !effort && !model && !all) return;
     ok(["claude", "agy"].includes(cli) && Object.hasOwn(roles, role));
     if (effort !== undefined) ok(EFFORTS[cli].includes(effort));
     if (model !== undefined) ok(text(model));
-    const task = ctx.tasks.find(
+    let task = ctx.tasks.find(
       (t) => t.role === role && ctx.missing.includes(t.file),
     );
     if (!task) return console.log("この段階で実行できる未完了分はありません");
-    one(ctx, task, cli, consent, title, effort, model);
+    do {
+      ctx = one(ctx, task, cli, consent, title, effort, model);
+      if (!all) return;
+      task = ctx.tasks.find(
+        (t) => t.role === role && ctx.missing.includes(t.file),
+      );
+    } while (task);
   } finally {
     rmdirSync(lock);
   }

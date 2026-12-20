@@ -41,8 +41,6 @@ export function watchTargets(book, ids) {
   return [...targets].sort();
 }
 
-const SKELETON_FULLTEXT_MAX_CHARS = 60000;
-
 export function leanPlan(scope, book, blocks, coverage) {
   const chapters = Object.keys(scope);
   const nodes = new Map(book.nodes.map((n) => [n.id, n]));
@@ -101,76 +99,6 @@ export function leanPlan(scope, book, blocks, coverage) {
     if (!meta || typeof meta !== "object") return meta;
     const { cover, ...rest } = meta;
     return rest;
-  }
-  function buildSkeleton() {
-    const ids = new Set();
-    for (const id of book.roots ?? []) {
-      if (entities.has(id)) ids.add(id);
-    }
-    for (const e of book.edges ?? []) {
-      if (e.scope === "root") ids.add(e.id);
-    }
-    for (const t of book.terms ?? []) ids.add(t.id);
-    for (const iss of book.issues ?? []) ids.add(iss.id);
-    for (const id of [...ids]) {
-      const item = entities.get(id);
-      for (const ref of item?.refs ?? []) {
-        if (sources.has(ref)) ids.add(ref);
-      }
-    }
-    const sorted = [...ids].sort();
-    const watchItems = watchTargets(book, ids);
-    const totalChars = blocks.reduce((n, b) => n + [...b.raw].length, 0);
-    let selected;
-    if (totalChars <= SKELETON_FULLTEXT_MAX_CHARS) {
-      selected = blocks.map((b) => b.block);
-    } else {
-      const refBlocks = [
-        ...new Set(
-          sorted
-            .map((id) => sources.get(id)?.block)
-            .filter((b) => b !== undefined),
-        ),
-      ];
-      selected = refBlocks.length
-        ? context(blocks, refBlocks).map((b) => b.block)
-        : [];
-    }
-    const quotes = sorted.filter((id) => sources.has(id));
-    const meta = stripCover(book.book);
-    const key = digest([
-      "skeleton",
-      meta,
-      book.roots,
-      sorted.map((id) => entities.get(id)),
-      selected,
-      watchItems,
-    ]);
-    const base = {
-      stage: "skeleton",
-      chapter: "skeleton",
-      chapters: ["skeleton"],
-      ids: sorted,
-      blocks: selected,
-      quotes,
-      watchItems,
-      key,
-    };
-    const reading = {
-      stage: "skeleton",
-      chapter: "skeleton",
-      chapters: ["skeleton"],
-      blocks: [],
-      ids: sorted,
-      key: digest(["skeleton-reading", meta, book.roots, sorted.map((id) => entities.get(id))]),
-    };
-    return {
-      reading,
-      codex: { ...base },
-      claude: { ...base },
-      antigravity: { ...base },
-      reader: { ...base },
-    };
   }
   function buildCrossLight() {
     const ids = new Set();
@@ -322,10 +250,8 @@ export function leanPlan(scope, book, blocks, coverage) {
   const readingGroups = groups.filter((g) =>
     g.chapters.some((ch) => !scope[ch].skipReading),
   );
-  const skeleton = buildSkeleton();
   const result = {
     groups,
-    skeleton,
     extract: groups.map((g) => ({
       stage: "extract",
       chapter: g.id,
@@ -377,15 +303,9 @@ export function evidenceBook(book, task, blocks) {
 export function estimate(book, blocks, coverage, chapters) {
   const scope = plan(book, blocks, coverage, chapters);
   const assignments = leanPlan(scope, book, blocks, coverage);
-  const skeletonTasks = ["codex", "claude", "antigravity", "reader"].map(
-    (role) => assignments.skeleton[role],
+  const verifyTasks = ["codex", "claude", "antigravity", "reader"].flatMap(
+    (role) => assignments[role],
   );
-  const verifyTasks = [
-    ...skeletonTasks,
-    ...["codex", "claude", "antigravity", "reader"].flatMap(
-      (role) => assignments[role],
-    ),
-  ];
   const length = (bs) => bs.reduce((n, b) => n + [...b.raw].length, 0);
   const extraction = Object.fromEntries(
     assignments.extract.map((g) => [
@@ -409,7 +329,6 @@ export function estimate(book, blocks, coverage, chapters) {
     calls:
       verifyTasks.length +
       assignments.extract.length +
-      1 +
       assignments.reading.length,
     extract,
     raw,

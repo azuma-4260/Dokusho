@@ -5,10 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  plan,
-  computeImpact,
-} from "../.agents/skills/book-review/scripts/plan.mjs";
+import { plan } from "../.agents/skills/book-review/scripts/plan.mjs";
 import { leanPlan, estimate } from "./review-evidence.mjs";
 import {
   createDefectFixture,
@@ -71,7 +68,7 @@ test("Unit 0 比較基準: 架空6種の欠陥が検査入力で到達可能で�
   assert.ok(metrics.total > 0);
 });
 
-test("Unit 5 比較評価: 改修後に6種欠陥の到達性・要注意照合・推移波及・書誌非無効化とコスト削減を同時に満たす", () => {
+test("Unit 5 比較評価: 改修後に6種欠陥の到達性・要注意照合・書誌非無効化とコスト削減を同時に満たす", () => {
   const { chapters, blocks, book, coverage } = createDefectFixture();
   const scope = plan(book, blocks, coverage, chapters);
   const assignments = leanPlan(scope, book, blocks, coverage);
@@ -92,10 +89,7 @@ test("Unit 5 比較評価: 改修後に6種欠陥の到達性・要注意照合�
   assert.equal(affectedByOverview.length, 0);
   assert.ok(affectedByOverview.length < BASELINE_METRICS.affectedByOverview);
 
-  const allWatch = new Set([
-    ...assignments.skeleton.codex.watchItems,
-    ...assignments.codex.flatMap((t) => t.watchItems),
-  ]);
+  const allWatch = new Set(assignments.codex.flatMap((t) => t.watchItems));
   for (const id of ["n4i", "e4", "i1", "e2"]) {
     assert.ok(allWatch.has(id), `watchItems missing ${id}`);
   }
@@ -108,20 +102,4 @@ test("Unit 5 比較評価: 改修後に6種欠陥の到達性・要注意照合�
     assert.ok(cross.blocks.includes("c02.s01.p02.b01"));
     assert.ok(cross.blocks.includes("c05.s01.p01.b01"));
   }
-
-  const fixedN1 = structuredClone(book);
-  fixedN1.nodes[0].text = "冬の朝は北の門を閉じる。";
-  const impact = computeImpact(
-    { book, coverage },
-    { book: fixedN1, coverage },
-    blocks,
-    assignments.groups,
-    ["F-n1"],
-    [{ id: "F-n1", severity: "critical", target: "n1", blocks: ["c01.s01.p01.b01"] }],
-  );
-  assert.ok(impact.impactedIds.includes("n4"));
-  assert.ok(impact.impactedIds.includes("n5b"));
-  assert.deepEqual(impact.affectedGroups, ["c01-c02-c03", "c04-c05-c06"]);
-  assert.equal(impact.skeletonAffected, true);
-  assert.equal(impact.crossAffected, true);
 });

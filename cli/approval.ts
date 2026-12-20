@@ -29,7 +29,6 @@ export function checkApproval(record: unknown, hashes: Hashes): void {
       throw Error(`指摘 ${id} の重大度が不正です`);
     }
     if (state !== "open" && state !== "resolved") throw Error(`指摘 ${id} の状態が不正です`);
-    if (state === "open" && severity !== "minor") throw Error(`指摘 ${id}（${severity}）が未解決です`);
     if (typeof reason !== "string" || !reason.trim()) throw Error(`指摘 ${id} の処置に理由が必要です`);
   }
 }

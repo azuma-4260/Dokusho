@@ -105,7 +105,7 @@ test("全段落が非本文で読解対象がない章グループだけ初読�
   ];
   const scope = plan(book, bs, rows, cs);
   const jobs = leanPlan(scope, book, bs, rows);
-  collect(dir, "seed", bs, null, jobs);
+  collect(dir, "seed", bs, jobs);
   const { tasks } = read(dir + "/progress.json");
   const selected = (role) => tasks.filter(t => t.role === role).map(t => t.chapter);
   assert.deepEqual(selected("extract"), ["c1-c2-c3", "c4-c5-c6", "c7"]);
@@ -115,14 +115,13 @@ test("全段落が非本文で読解対象がない章グループだけ初読�
   for (const role of ["codex", "claude", "antigravity"])
     assert.ok(jobs[role].some(t => t.blocks.includes("c7.a")));
   const verifyCount =
-    4 +
     ["codex", "claude", "antigravity", "reader"].reduce(
       (n, r) => n + jobs[r].length,
       0,
     );
   assert.equal(
     estimate(book, bs, rows, cs).calls,
-    jobs.extract.length + 1 + jobs.reading.length + verifyCount,
+    jobs.extract.length + jobs.reading.length + verifyCount,
   );
   rows.at(-1).ids = ["n0"];
   assert.ok(leanPlan(plan(book, bs, rows, cs), book, bs, rows).reader.some(t => t.chapter === "c7"));
@@ -145,20 +144,12 @@ test("Unit 1: 全照合担当にグループ全段落・前後境界1段落・�
   assert.ok(!codexG1.watchItems.includes("n0"));
 });
 
-test("Unit 3: skeleton（上位部分のみ）と cross-light（軽量横断・3担当）のタスクを生成する", () => {
+test("skeleton段階を作らず、章グループ詳細照合と cross-light（軽量横断・3担当）の1回構成にする", () => {
   const b = structuredClone(book);
   b.nodes.push({ id: "sub", refs: ["s3"], children: [] });
   b.nodes.find((n) => n.id === "n3").children = ["sub"];
   const p = build(b);
-  assert.ok(p.skeleton, "skeleton tasks should be generated");
-  assert.ok(p.skeleton.reading, "skeleton reading task should exist");
-  for (const role of ["codex", "claude", "antigravity", "reader"]) {
-    assert.ok(p.skeleton[role], `skeleton ${role} should exist`);
-    assert.equal(p.skeleton[role].chapter, "skeleton");
-    assert.equal(p.skeleton[role].stage, "skeleton");
-    assert.ok(p.skeleton[role].ids.includes("n0"));
-    assert.ok(!p.skeleton[role].ids.includes("sub"), "skeleton must exclude non-root child nodes");
-  }
+  assert.equal(p.skeleton, undefined);
   const crossA = p.codex.find((t) => t.chapter === "cross");
   assert.equal(crossA.stage, "cross-light");
   assert.ok(!crossA.ids.includes("sub"));

@@ -4,7 +4,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fixture } from "./fixture.mjs";
-test("未実施、保留、修正、再検査、中断、承認後の変更", (t) => {
+
+test("1回の独立レビュー後に修正を機械検証して登録可にし、承認後の改ざんを拒否する", (t) => {
   const cwd = fixture();
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const base = cwd + "/books/20261216_架空/";
@@ -37,9 +38,8 @@ test("未実施、保留、修正、再検査、中断、承認後の変更", (t
     blocks: ["c0.s01.p01.b01"],
     evidence: "寒さ",
     fix: "戻す",
-    retest: "原文と照合",
   };
-  function fill(retest = false) {
+  function fill() {
     for (const j of progress().tasks.filter((j) => !j.output)) {
       const row = {
         ...j,
@@ -67,29 +67,18 @@ test("未実施、保留、修正、再検査、中断、承認後の変更", (t
         findings:
           j.role === "codex" &&
           j.stage === "detail" &&
-          j.chapters?.includes("c0") &&
-          !retest
+          j.chapters?.includes("c0")
             ? [finding]
             : [],
       };
-      if (j.recheck)
-        row.retests = j.recheck.map((id) => ({
-          id,
-          passed: true,
-          method: "原文照合",
-          result: "一致",
-        }));
       put(dir + j.file, row);
     }
   }
   assert.ok(progress().tasks.every((j) => j.role === "extract"));
   fill();
   run(/独立レビュー実施中/);
-  assert.ok(progress().tasks.some((j) => j.chapter === "skeleton" && j.role === "reading"));
-  fill();
-  run(/独立レビュー実施中/);
-  fill();
-  run(/独立レビュー実施中/);
+  assert.ok(!progress().tasks.some((j) => j.stage === "skeleton"));
+  assert.ok(progress().tasks.some((j) => j.role === "reading" && j.stage === "detail"));
   fill();
   run(/独立レビュー実施中/);
   const job = progress().tasks.at(-1);
@@ -106,8 +95,15 @@ test("未実施、保留、修正、再検査、中断、承認後の変更", (t
   run(/未解決事項による保留/);
   assert.ok(!existsSync(dir + job.file + ".sha256.json"));
   put(dir + job.file, saved);
-  run(/修正・再検査待ち/);
+  run(/修正待ち/);
+
   const first = dir + "r0/";
+  const book = read(work + "book.json");
+  book.nodes[0].title = "耐寒性";
+  const coverage = readFileSync(work + "coverage.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map((x) => JSON.parse(x));
   const decision = {
     key: status().key,
     editor: "editor",
@@ -116,48 +112,21 @@ test("未実施、保留、修正、再検査、中断、承認後の変更", (t
     warningsChecked: true,
     mappingChecked: true,
     unresolved: [],
-    items: [{ id: "A1", severity: "critical", action: "hold", reason: "不明" }],
+    items: [
+      {
+        id: "A1",
+        severity: "critical",
+        action: "accept",
+        reason: "見出しを修正",
+        diff: "見出し",
+        affected: ["n0", "n1", "e"],
+      },
+    ],
+    next: { book, coverage },
   };
   put(first + "decision.json", decision);
   run(/保留/);
-  const book = read(work + "book.json");
-  book.nodes[0].title = "耐寒性";
-  const coverage = readFileSync(work + "coverage.jsonl", "utf8")
-    .trim()
-    .split("\n")
-    .map((x) => JSON.parse(x));
-  decision.next = { book, coverage };
-  Object.assign(decision.items[0], {
-    action: "accept",
-    diff: "見出し",
-    affected: ["n0", "n1", "e"],
-  });
-  put(first + "decision.json", decision);
-  run(/独立レビュー実施中/);
-  assert.ok(
-    progress()
-      .tasks.filter((t) => t.output)
-      .every((t) => t.role === "extract"),
-  );
-  while (status().state === "独立レビュー実施中") {
-    const retryCandidate = progress().tasks.find((j) => j.recheck && !j.output);
-    fill(true);
-    if (retryCandidate) {
-      const good = read(dir + retryCandidate.file);
-      put(dir + retryCandidate.file, { ...good, retests: [] });
-      run(/保留/);
-      put(dir + retryCandidate.file, good);
-    }
-    run(/独立レビュー実施中|修正・再検査待ち/);
-  }
-  const retry = progress().tasks.find((j) => j.recheck && j.role === "codex");
-  const good = read(dir + retry.file);
-  assert.equal(status().state, "修正・再検査待ち");
-  delete decision.next;
-  decision.items = [];
-  decision.key = status().key;
-  put(dir + "r1/decision.json", decision);
-  run(/保留/);
+
   const service = {
     available: true,
     authorized: true,
@@ -172,24 +141,25 @@ test("未実施、保留、修正、再検査、中断、承認後の変更", (t
   run(/保留/);
   put(dir + "availability.json", roster);
   run(/登録可/);
+
   assert.equal(read(root + "approval.json").findings[0].state, "resolved");
-  const ledger = read(dir + "r1/completion-ledger.json");
-  assert.equal(ledger.roles.codex.skeletonChecked, true);
-  assert.equal(ledger.roles.codex.crossLightChecked, true);
-  assert.equal(ledger.retests.A1.codex.passed, true);
+  assert.equal(read(base + "review-ready.json").round, status().round);
+  assert.match(status().round, /\/r1$/);
   assert.notDeepEqual(book, read(work + "book.json"));
   run(/登録可/);
-  put(dir + retry.file, { ...good, summary: "変更" });
+
+  put(dir + job.file, { ...saved, summary: "変更" });
   run(/保留/);
-  put(dir + retry.file, good);
+  put(dir + job.file, saved);
   run(/登録可/);
+
   const edited = dir + "r1/book.json";
   put(edited, read(work + "book.json"));
   run(/保留/);
   assert.ok(!existsSync(root + "approval.json"));
 });
 
-test("Unit 3: 骨格レビューにmajor指摘がある間は詳細照合を開放せず、修正・再検査後に詳細照合へ進む", (t) => {
+test("重大な指摘を未解決（hold/retain）やunresolved付きで残しても、理由と機械検証があれば登録可になる", (t) => {
   const cwd = fixture();
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const base = cwd + "/books/20261216_架空/";
@@ -207,20 +177,27 @@ test("Unit 3: 骨格レビューにmajor指摘がある間は詳細照合を開�
   const status = () => read(root + "status.json");
   const dir = cwd + "/" + status().dir + "/";
   const progress = () => read(dir + "progress.json");
-  const skFinding = {
-    id: "SK1",
+  const majorFinding = {
+    id: "M1",
     target: "n0",
     severity: "major",
-    finding: "最上位命題の表現不足",
+    finding: "成立条件の解釈余地",
     blocks: ["c0.s01.p01.b01"],
     evidence: "青い種は寒さに強い",
-    fix: "見出しを明確化",
-    retest: "骨格を再照合",
+    fix: "注記を追加",
   };
-  let emitSkeletonFinding = true;
+  const criticalFinding = {
+    id: "C1",
+    target: "n1",
+    severity: "critical",
+    finding: "用語の適用範囲",
+    blocks: ["c1.s01.p01.b01"],
+    evidence: "寒い畑",
+    fix: "範囲を限定",
+  };
   function fill() {
     for (const j of progress().tasks.filter((j) => !j.output)) {
-      const row = {
+      put(dir + j.file, {
         ...j,
         model: "fixture",
         cli: j.role === "extract" ? "codex" : j.role,
@@ -244,65 +221,17 @@ test("Unit 3: 骨格レビューにmajor指摘がある間は詳細照合を開�
           note: "照合済み",
         })),
         findings:
-          emitSkeletonFinding && j.stage === "skeleton" && j.role === "codex"
-            ? [skFinding]
+          j.role === "codex" && j.stage === "detail" && j.chapters?.includes("c0")
+            ? [majorFinding, criticalFinding]
             : [],
-      };
-      if (j.recheck)
-        row.retests = j.recheck.map((id) => ({
-          id,
-          passed: true,
-          method: "骨格再照合",
-          result: "修正確認",
-        }));
-      put(dir + j.file, row);
+      });
     }
   }
-  fill();
-  run();
-  fill();
-  run();
-  fill();
-  run();
-  assert.equal(status().state, "修正・再検査待ち");
-  assert.equal(status().stage, "skeleton");
-  assert.ok(!progress().tasks.some((j) => j.stage === "detail"));
-
-  const book = read(work + "book.json");
-  book.nodes[0].title = "耐寒性の種";
-  const coverage = readFileSync(work + "coverage.jsonl", "utf8")
-    .trim()
-    .split("\n")
-    .map((x) => JSON.parse(x));
-  put(dir + "r0/decision.json", {
-    key: status().key,
-    editor: "editor-sk",
-    rationale: "骨格指摘を反映",
-    sourceChecked: true,
-    warningsChecked: true,
-    mappingChecked: true,
-    unresolved: [],
-    items: [
-      {
-        id: "SK1",
-        severity: "major",
-        action: "accept",
-        reason: "見出し明確化",
-        diff: "種 -> 耐寒性の種",
-        affected: ["n0"],
-      },
-    ],
-    next: { book, coverage },
-  });
-  emitSkeletonFinding = false;
-  run();
-  while (status().state !== "修正・再検査待ち") {
+  for (let guard = 0; guard < 10 && status().state !== "修正待ち"; guard++) {
     fill();
     run();
   }
-  assert.equal(status().stage, "detail");
-  assert.ok(progress().tasks.some((j) => j.stage === "detail"));
-  assert.ok(progress().tasks.some((j) => j.stage === "cross-light"));
+  assert.equal(status().state, "修正待ち");
   const service = {
     available: true,
     authorized: true,
@@ -314,20 +243,39 @@ test("Unit 3: 骨格レビューにmajor指摘がある間は詳細照合を開�
     claude: service,
     antigravity: service,
   });
-  put(dir + "r1/decision.json", {
+  put(dir + "r0/decision.json", {
     key: status().key,
-    editor: "editor-final",
-    rationale: "指摘なし",
+    editor: "editor-open",
+    rationale: "原文と照合し、2件は判断を保留して記録する",
     sourceChecked: true,
     warningsChecked: true,
     mappingChecked: true,
-    unresolved: [],
-    items: [],
+    unresolved: ["次版で再検討する項目あり"],
+    items: [
+      {
+        id: "M1",
+        severity: "major",
+        action: "retain",
+        reason: "原著の表現を優先してそのまま残す",
+      },
+      {
+        id: "C1",
+        severity: "critical",
+        action: "hold",
+        reason: "後続の読解で確認する",
+      },
+    ],
   });
-  run();
+  const finalRun = run();
+  assert.equal(finalRun.status, 0, finalRun.stdout + finalRun.stderr);
   assert.equal(status().state, "登録可");
-  const ledger = read(dir + "r1/completion-ledger.json");
-  assert.equal(ledger.retests.SK1.codex.passed, true);
-  assert.equal(ledger.retests.SK1.claude.passed, true);
-  assert.equal(ledger.retests.SK1.antigravity.passed, true);
+  assert.match(status().round, /\/r0$/);
+  const approval = read(root + "approval.json");
+  assert.deepEqual(
+    approval.findings.map((f) => [f.id, f.severity, f.state]),
+    [
+      ["M1", "major", "open"],
+      ["C1", "critical", "open"],
+    ],
+  );
 });

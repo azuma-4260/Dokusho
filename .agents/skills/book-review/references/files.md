@@ -12,10 +12,10 @@
 
 dir/progress.json の tasks を読み、missing にある作業だけを行う。先に CLI ごとの利用可否、版、送信許可、利用できない理由、対象、代替の本人判断を dir/availability.json に記録する。codex、claude、antigravity をキーに、各値に available（指定CLIで実行できるか）、version（実行版）、destination（推論先）、authorized（実際の実行先が許可済みか）を入れる。可否は真偽値にする。代替時は available を false とし、reason、consent、replacement（代替CLI名）を加える。本人の決定を指す consent は各担当の記録とそろえる。許可がない場合は該当作業を未完のまま保留する。読解担当は利用可能な許可済み環境で別に起動する。出力先は dir からの相対パス file。各担当に自分の作業だけを渡し、渡した入力以外にアクセスさせない。会話履歴を継承させない。作業ごとに別のセッションを使う。
 
-1. Stage 0（`extract`）は `blocks.jsonl` から決定論的に決まる章グループ（最大3章・72段落・6,000字目安、単独超過は1章）単位で実行し、W/blocks.jsonl の対象原文、前後境界、locations.jsonl、対応画像とOCR注記だけを渡す。map.json、章案、候補、台帳を渡さない。Stage 0 が全件完了するまで Stage 1 以降は開放しない。
-2. Stage 1（`skeleton`）では `book.json` の上位部分（`roots` ノード、`scope === "root"` 接続、`terms`、`issues`）を対象に、まず D の最上位読解（`reading`、`round/graph.json` の上位部分のみで `findings` なし）を行い、続いて A・B・C・D が骨格を照合する。骨格に未解決の `critical`/`major` 指摘がある間は Stage 2 を開放せず、`round/decision.json` で修正または却下して骨格を確定する。
-3. Stage 2（`detail` と `cross-light`）では、読解対象がある章グループの `reading` 完了後に、A・B・C・D が共通の章グループ単位で詳細照合し、A・B・C の3担当が軽量横断（`cross-light`：複数章の `relative` 要素、グループ境界接続、全用語 `stages`、全AI補完、`issues`、`roots`）を照合する。章グループの照合にはグループ内全段落・前後境界1段落・境界参照の他章段落（`raw`）を最初から全件渡し、C には担当グループの全ページ原画像を添付する。遠方参照の追加取得（`needBlocks`）は1回を上限とし、超過時や `unchecked` が空でない結果は未シールの保留とする。
-4. 変更時は修正前後の両グラフから `computeImpact` で推移的な影響範囲（削除ID、前提→帰結、詳細化親子、共有命題、用語 `stages`、台帳処置変更、`critical` 派生結論）を算出し、`changes.json` に保存する。影響のない章グループは以前の結果を再利用し、影響のある章グループ・骨格・軽量横断だけを再検査する。再検査担当には指摘IDと調べる範囲・方法を渡し、修正者以外のセッションで独立して判定させる。承認直前にはラウンドをまたいだ完了台帳（`completion-ledger.json`）で、最終版の全対象カバーと全採用指摘の独立再検査合格を機械検証する。
+1. 原文抽出（`extract`）は `blocks.jsonl` から決定論的に決まる章グループ（最大3章・72段落・6,000字目安、単独超過は1章）単位で実行し、W/blocks.jsonl の対象原文、前後境界、locations.jsonl、対応画像とOCR注記だけを渡す。map.json、章案、候補、台帳を渡さない。`extract` が全件完了するまで以降は開放しない。
+2. グラフ初読（`reading`）では、読解対象がある章グループごとに D が `r0/graph.json` の該当範囲だけを読んで四問に答える（`findings` なし）。
+3. 独立照合（`detail` と `cross-light`）では、A・B・C・D が共通の章グループ単位で詳細照合し、A・B・C の3担当が軽量横断（`cross-light`：複数章の `relative` 要素、グループ境界接続、全用語 `stages`、全AI補完、`issues`、`roots`）を1回だけ照合する。章グループの照合にはグループ内全段落・前後境界1段落・境界参照の他章段落（`raw`）を最初から全件渡し、C には担当グループの全ページ原画像を添付する。遠方参照の追加取得（`needBlocks`）は1回を上限とし、超過時や `unchecked` が空でない結果は未シールの保留とする。
+4. 全員の照合が完了したら `r0/decision.json` に採否と修正案を保存する。修正がある場合は修正後の書籍JSONと段落台帳を `r1` に保存して機械検証を通し、独立再検査は行わずに承認へ進む。
 
 各担当には次の形式も渡す。JSONを一時ファイルに書き終えてから file に移す。未完は completed を false とする。完了したファイルの SHA-256 を隣に保存するため、受理後は上書きしない。異常時は未完成のファイルだけをやり直す。保留を解消できない場合は理由と範囲を dir/hold.json に残す。
 
@@ -28,18 +28,18 @@ dir/progress.json の tasks を読み、missing にある作業だけを行う�
   "checks":[{"id":"要注意ID","verdict":"ok","block":"段落ID","quoteRange":[0,12],"note":"照合根拠"}],
   "findings":[{"id":"A-c01-1","severity":"major","target":"接続ID",
     "blocks":["段落ID"],"finding":"誤りの説明","evidence":"原文の短い根拠",
-    "fix":"最小修正案","retest":"再検査方法"}]
+    "fix":"最小修正案"}]
 }
 ```
 
 - 配布範囲（`blocks`・`ids`・`scopeHash`）は実行側が記録・検証する。モデルに全件IDの書き写しは求めず、代わりに要注意項目（`implicit`・`interpretation`・`issues`・複数前提接続）ごとの判定と `quoteRange` を `checks` 配列で必須出力させ、スクリプトが原文 `raw` と照合する。`unchecked` が空でない場合や `checks` に `unchecked` がある場合は未シールの保留とし、追加確認後に再実行して復帰する。cli は codex、claude、antigravity（agy）または代替の実名。代替時は unavailable に元の担当が使えなかった理由、consent に本人の決定の記録を加える。未実施の代替を記入しない。progress.json の models で同一モデルの担当を確認する。
 - extract と reading は sourceChecked 以降および findings を出力せず、前者は claims（段落IDから抽出内容への対応。主張なしなら理由）、後者は answers（四問順の文字列配列）を入れる。
-- reader の骨格・章グループ記録には grades（四問順の判定配列。第三問に限り「原著に例なし」も可）と misattributed（誤帰属数）を追加する。未達と誤帰属は指摘に含める。
-- 指摘IDは全担当・全ラウンドで一意にする。重大度は critical、major、minor。指摘なしは空配列。再検査は retests に `{"id":"旧指摘ID","method":"手順","result":"照合結果と根拠","passed":true}` を並べる。失敗なら false とし、再発を保留する。
+- reader の章グループ記録には grades（四問順の判定配列。第三問に限り「原著に例なし」も可）と misattributed（誤帰属数）を追加する。未達と誤帰属は指摘に含める。
+- 指摘IDは全担当で一意にする。重大度は critical、major、minor。指摘なしは空配列。
 
 ## 統合と修正
 
-全員が完了したら再実行し、round/findings.json の key と全指摘を受け取る。警告は round/validate.json、統合前後の対応は W/integrations/book.json の mapping と previous、章案は W/chapters/、除外理由は台帳で確認する。旧版があれば分割・統合・削除先と保留の有無を確認する。メモ移行やDBの検査は登録工程に残す。判断は round/decision.json に保存する。
+全員が完了したら再実行し、r0/findings.json の key と全指摘を受け取る。警告は r0/validate.json、統合前後の対応は W/integrations/book.json の mapping と previous、章案は W/chapters/、除外理由は台帳で確認する。旧版があれば分割・統合・削除先と保留の有無を確認する。メモ移行やDBの検査は登録工程に残す。判断は r0/decision.json に保存する。
 
 ```json
 {
@@ -51,9 +51,9 @@ dir/progress.json の tasks を読み、missing にある作業だけを行う�
 }
 ```
 
-全指摘に一件ずつ答える。accept は採用、reject は根拠を添えた却下、hold は保留、retain は理由を記録して残す minor。採用した場合だけ、同じJSONの next に book（修正後の書籍JSON全体）と coverage（修正後の台帳行の配列）を入れる。書籍ID・版を維持し、ID変更と旧対応表との差も記録する。変更のない指摘は理由にその旨を記す。重大な問題を軽微に読み替えて残さない。指摘がなければ items は空配列とする。
+全指摘に一件ずつ答える。accept は採用、reject は根拠を添えた却下、hold は保留、retain は理由を記録して残す処置。hold や retain を選んだ指摘（重大度を問わない）は承認記録に未解決（`open`）として理由付きで残り、登録可否は止めない。unresolved に未解決事項のメモが残っていても登録は止めない。採用した場合だけ、同じJSONの next に book（修正後の書籍JSON全体）と coverage（修正後の台帳行の配列）を入れる。書籍ID・版を維持し、ID変更と旧対応表との差も記録する。変更のない指摘は理由にその旨を記す。指摘がなければ items は空配列とする。
 
-再実行するとスクリプトが修正案を検証し、changes.json に実際の変更前後と影響範囲を保存する。受理した修正案を固定し、次の round を自動生成する。生成済みのファイルを直接変更しない。新しい指摘は同じ手順で処理する。
+再実行するとスクリプトが修正案を機械検証し、修正がある場合は r0/changes.json に変更前後を保存したうえで修正後の最終版を r1 に固定し、承認記録（approval.json）と review-ready.json を生成して完了する。生成済みのファイルを直接変更しない。
 
 ## 引き渡し
 

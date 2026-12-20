@@ -37,14 +37,7 @@ function uncheckedIds(list) {
   }
   return ids;
 }
-export function collect(
-  dir,
-  seed,
-  blocks,
-  previous,
-  assignments,
-  options = {},
-) {
+export function collect(dir, seed, blocks, assignments) {
   const blockRawMap = new Map(blocks.map((b) => [b.block, b.raw]));
   const tasks = [],
     findings = [],
@@ -52,15 +45,13 @@ export function collect(
     models = new Map();
   const initial = {},
     seen = new Set(),
-    reports = [],
-    retestRecords = [];
+    reports = [];
   let waiting = false;
-  function task(role, chapter, key, items, recheckFixes = null) {
+  function task(role, chapter, key, items) {
     const input = digest([seed, role, chapter, key]);
     const file = role + "/" + chapter + "-" + input + ".json";
     const path = dir + "/" + file;
     const job = { role, chapter, input, file, ...items };
-    if (recheckFixes && recheckFixes.length) job.recheck = recheckFixes;
     tasks.push(job);
     mkdirSync(dirname(path), { recursive: true });
     if (!existsSync(path)) return;
@@ -132,7 +123,7 @@ export function collect(
           ok(row.findings.length);
       }
       for (const f of row.findings) {
-        fields(f, "id severity target finding evidence fix retest");
+        fields(f, "id severity target finding evidence fix");
         ok(["critical", "major", "minor"].includes(f.severity));
         ok(!seen.has(f.id));
         seen.add(f.id);
@@ -190,28 +181,6 @@ export function collect(
           }
         }
       }
-      if (job.recheck) {
-        ok(row.session !== previous.editor);
-        ok(Array.isArray(row.retests));
-        same(row.retests.map((r) => r.id).sort(), [...job.recheck].sort());
-        for (const check of row.retests) {
-          fields(check, "method result");
-          ok(typeof check.passed === "boolean");
-          retestRecords.push({
-            id: check.id,
-            role,
-            chapter,
-            session: row.session,
-            method: check.method,
-            result: check.result,
-            passed: check.passed,
-          });
-          if (!check.passed) {
-            waiting = true;
-            taskWaiting = true;
-          }
-        }
-      }
       reports.push({ ...row, chapter, role });
     }
     if (!taskWaiting && !existsSync(seal))
@@ -238,24 +207,10 @@ export function collect(
       done: tasks.length - pending().length,
       findings,
       reports,
-      retestRecords,
       signature: digest(index),
     };
   }
-  function verifyRechecks(fixes) {
-    if (!fixes?.length) return;
-    for (const fixId of fixes) {
-      for (const role of ["codex", "claude", "antigravity"]) {
-        const matched = retestRecords.filter(
-          (r) => r.id === fixId && r.role === role,
-        );
-        ok(matched.length > 0);
-        if (matched.some((r) => !r.passed)) waiting = true;
-      }
-    }
-  }
 
-  const extractOutputs = {};
   for (const item of assignments.extract) {
     const a = task("extract", item.chapter, item.blocks, {
       stage: "extract",
@@ -263,65 +218,9 @@ export function collect(
       blocks: item.blocks,
       ids: [],
     });
-    extractOutputs[item.chapter] = a;
     initial[item.chapter] = [a];
   }
   if (pending().length) return result("機械検証済み・独立レビュー実施中", "extract");
-
-  const recheckInSkeleton = Boolean(
-    previous?.fixes?.length &&
-      (previous.stage === "skeleton" ||
-        (previous.impact.skeletonAffected &&
-          !previous.impact.crossAffected &&
-          !previous.impact.affectedGroups.length)),
-  );
-  const recheckInCross = Boolean(
-    previous?.fixes?.length &&
-      !recheckInSkeleton &&
-      previous.impact.crossAffected,
-  );
-  const recheckInGroups = Boolean(
-    previous?.fixes?.length && !recheckInSkeleton && !recheckInCross,
-  );
-
-  const skReadItem = assignments.skeleton.reading;
-  const skReadOut = task("reading", skReadItem.chapter, skReadItem.key, {
-    stage: "skeleton",
-    chapters: skReadItem.chapters,
-    blocks: [],
-    ids: skReadItem.ids,
-  });
-  if (pending().length) return result("独立レビュー実施中", "skeleton");
-
-  for (const role of roles) {
-    const skItem = assignments.skeleton[role];
-    const prior = role === "reader" ? [skReadOut] : extractOutputs;
-    const recheckFixes =
-      recheckInSkeleton && role !== "reader" ? previous.fixes : null;
-    const bump =
-      previous &&
-      (previous.stage === "skeleton" || previous.impact.skeletonAffected)
-        ? previous.commit
-        : null;
-    task(
-      role,
-      skItem.chapter,
-      [skItem.key, prior, recheckFixes ? previous : bump],
-      skItem,
-      recheckFixes,
-    );
-  }
-  if (pending().length) return result("独立レビュー実施中", "skeleton");
-
-  const skeletonBlocker = findings.some(
-    (f) =>
-      f.chapter === "skeleton" &&
-      (f.severity === "critical" || f.severity === "major"),
-  );
-  if (skeletonBlocker && !options.skeletonCleared) {
-    if (recheckInSkeleton) verifyRechecks(previous.fixes);
-    return result(waiting ? "未解決事項による保留" : "統合", "skeleton");
-  }
 
   for (const readItem of assignments.reading) {
     const r = task("reading", readItem.chapter, readItem.key, {
@@ -336,36 +235,10 @@ export function collect(
 
   for (const role of roles) {
     for (const item of assignments[role]) {
-      const isCross = item.chapter === "cross";
-      const prior = isCross ? initial : initial[item.chapter];
-      const groupAffected = Boolean(
-        previous?.impact.affectedGroups.includes(item.chapter),
-      );
-      const crossAffected = Boolean(previous?.impact.crossAffected);
-      const recheckFixes =
-        role === "reader"
-          ? null
-          : isCross && recheckInCross
-            ? previous.fixes
-            : !isCross && recheckInGroups && groupAffected
-              ? previous.fixes
-              : null;
-      const bump =
-        !isCross && groupAffected
-          ? previous.commit
-          : isCross && crossAffected
-            ? previous.commit
-            : null;
-      task(
-        role,
-        item.chapter,
-        [item.key, prior, recheckFixes ? previous : bump],
-        item,
-        recheckFixes,
-      );
+      const prior = item.chapter === "cross" ? initial : initial[item.chapter];
+      task(role, item.chapter, [item.key, prior], item);
     }
   }
   if (pending().length) return result("独立レビュー実施中", "detail");
-  if (previous?.fixes?.length) verifyRechecks(previous.fixes);
   return result(waiting ? "未解決事項による保留" : "統合", "detail");
 }

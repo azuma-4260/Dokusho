@@ -86,7 +86,7 @@ console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,statu
   assert.equal(readFileSync(cwd + "/calls", "utf8"), "xx");
 });
 
-test("後半の照合から修正・再検査を経て登録可までCodexなしで完走し、混在を拒否する", (t) => {
+test("1回の独立レビューと修正だけでCodexなし完走し、混在を拒否する", (t) => {
   const cwd = fixture();
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const base = cwd + "/books/20261216_架空/";
@@ -137,15 +137,12 @@ else {
   body.mainArgumentsChecked=true;
   body.unchecked=[];
   body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'}));
-  body.findings=t.role==='codex'&&t.stage==='detail'&&t.chapters&&t.chapters.includes('c0')&&!fs.existsSync(${JSON.stringify(cwd + "/fixed")})
-    ? [{id:'A-c0-1',severity:'major',target:'n0',blocks:['c0.s01.p01.b01'],finding:'見出し不足',evidence:'寒さに強い',fix:'耐寒性へ修正',retest:'見出しを照合'}]
+  body.findings=t.role==='codex'&&t.stage==='detail'&&t.chapters&&t.chapters.includes('c0')
+    ? [{id:'A-c0-1',severity:'major',target:'n0',blocks:['c0.s01.p01.b01'],finding:'見出し不足',evidence:'寒さに強い',fix:'耐寒性へ修正'}]
     : [];
   if(t.role==='reader'&&t.chapter!=='cross'){
     body.grades=['正確','正確','原著に例なし','正確'];
     body.misattributed=0;
-  }
-  if(t.recheck){
-    body.retests=t.recheck.map(id=>({id,method:'原文照合',result:'修正済み',passed:true}));
   }
 }
 if(t.quotes && t.role==='claude' && t.stage==='detail'){
@@ -203,7 +200,7 @@ if(args.includes('--log-file')){
     0,
   );
   drive();
-  assert.equal(status().state, "修正・再検査待ち");
+  assert.equal(status().state, "修正待ち");
   const book = read(work + "book.json");
   book.nodes[0].title = "耐寒性";
   const coverage = readFileSync(work + "coverage.jsonl", "utf8")
@@ -230,23 +227,9 @@ if(args.includes('--log-file')){
     ],
     next: { book, coverage },
   });
-  writeFileSync(cwd + "/fixed", "1");
-  assert.equal(run().status, 0);
-  assert.equal(status().state, "独立レビュー実施中");
-  drive();
-  assert.equal(status().state, "修正・再検査待ち");
-  save(dir + "r1/decision.json", {
-    key: status().key,
-    editor: "editor-r1",
-    rationale: "再検査で指摘なし",
-    sourceChecked: true,
-    warningsChecked: true,
-    mappingChecked: true,
-    unresolved: [],
-    items: [],
-  });
   assert.equal(run().status, 0);
   assert.equal(status().state, "登録可");
+  assert.match(status().round, /\/r1$/);
   assert.ok(existsSync(base + "review-ready.json"));
   assert.ok(existsSync(root + "approval.json"));
 });
@@ -1217,4 +1200,126 @@ if(args.includes('--log-file')){
   const second = run("--cli", "claude", "--role", "claude");
   assert.equal(second.status, 1);
   assert.match(second.stderr, /追加原文の要求上限（1回）を超えました/);
+});
+
+test("--all で同一担当の未完了分を独立セッションのまま連続実行し、途中失敗時は完了分を保持して停止する", (t) => {
+  const cwd = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = cwd + "/books/20261216_架空/work/demo/v1/reviews/";
+  const run = (...args) =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("book-review.mjs", import.meta.url)),
+        "架空",
+        ...args,
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, PATH: cwd + ":/usr/bin:/bin" },
+      },
+    );
+  assert.notEqual(run("--estimate", "--all").status, 0);
+  assert.notEqual(run("--reuse-extract", "v1", "--all").status, 0);
+  assert.notEqual(run("--all").status, 0);
+  assert.equal(run().status, 0);
+  const status = () => read(root + "status.json");
+  const dir = cwd + "/" + status().dir + "/";
+  const progress = () => read(dir + "progress.json");
+  const service = {
+    authorized: true,
+    available: true,
+    version: "1",
+    destination: "fixture",
+  };
+  save(dir + "availability.json", {
+    codex: { ...service, available: false },
+    claude: service,
+    antigravity: service,
+  });
+  for (const cli of ["claude", "agy"])
+    writeFileSync(
+      cwd + "/" + cli,
+      `#!${process.execPath}
+const fs=require('fs'), args=process.argv.slice(2);
+if(args.includes('--version')){console.log("1");process.exit()}
+const t=JSON.parse(fs.readFileSync('task.json','utf8'));
+fs.appendFileSync(${JSON.stringify(cwd + "/calls.jsonl")}, JSON.stringify({cli:${JSON.stringify(cli)},role:t.role,chapter:t.chapter})+'\\n');
+if(t.role==='claude' && t.chapter==='cross' && fs.existsSync(${JSON.stringify(cwd + "/fail-cross")})) process.exit(2);
+const body={completed:true,summary:"架空"};
+if(t.role==='extract') body.claims=Object.fromEntries(t.blocks.map(b=>[b,'主張']));
+else if(t.role==='reading') body.answers=['1','2','3','4'];
+else {
+  body.sourceChecked=true; body.mainArgumentsChecked=true; body.unchecked=[];
+  body.checks=(t.watchItems||[]).map(id=>({id,verdict:'ok',block:'c0.s01.p01.b01',quoteRange:[0,3],note:'照合済み'}));
+  body.findings=[];
+  if(t.role==='reader' && t.chapter!=='cross'){body.grades=['正確','正確','原著に例なし','正確'];body.misattributed=0;}
+}
+const text=JSON.stringify(body);
+if(args.includes('--log-file')){
+  fs.writeFileSync(args[args.indexOf('--log-file')+1],'Propagating selected model override to backend: label="fixture-agy"');
+  console.log(JSON.stringify({event:'result',result:{conversation_id:t.input,status:'SUCCESS',response:text}}));
+}else{
+  console.log(JSON.stringify({session_id:t.input,modelUsage:{'fixture-claude':{}},result:text,is_error:false}));
+}
+`,
+      { mode: 0o700 },
+    );
+  const consent = ["--consent", "本人が代替に同意"];
+  // 原文抽出とグラフ初読を抜けて、詳細＋軽量横断を開放する
+  assert.equal(run("--cli", "agy", "--role", "extract", ...consent, "--all").status, 0);
+  assert.equal(run("--cli", "agy", "--role", "reading", "--all").status, 0);
+
+  // Stage 2 では antigravity と claude にそれぞれ 2 件（c0-c1 と cross）が未完了で並ぶ
+  const agyMissingBefore = progress().tasks.filter(
+    (x) => x.role === "antigravity" && progress().missing.includes(x.file),
+  );
+  assert.equal(agyMissingBefore.length, 2);
+  const callsCount = () =>
+    readFileSync(cwd + "/calls.jsonl", "utf8").trim().split("\n").length;
+  const beforeAgyCalls = callsCount();
+  assert.equal(run("--cli", "agy", "--role", "antigravity", "--all").status, 0);
+  assert.equal(callsCount() - beforeAgyCalls, 2);
+  assert.equal(
+    progress().tasks.filter(
+      (x) => x.role === "antigravity" && progress().missing.includes(x.file),
+    ).length,
+    0,
+  );
+  // 未完了が0件の状態で再度 --all を呼んでも追加実行せず終了コード0
+  const afterAgyCalls = callsCount();
+  const noop = run("--cli", "agy", "--role", "antigravity", "--all");
+  assert.equal(noop.status, 0);
+  assert.match(noop.stdout, /この段階で実行できる未完了分はありません/);
+  assert.equal(callsCount(), afterAgyCalls);
+
+  // 2件目（cross）で失敗させ、1件目の完了結果が保持されたまま停止することを確認
+  writeFileSync(cwd + "/fail-cross", "1");
+  const claudeMissingBefore = progress().tasks.filter(
+    (x) => x.role === "claude" && progress().missing.includes(x.file),
+  );
+  assert.equal(claudeMissingBefore.length, 2);
+  const partial = run("--cli", "claude", "--role", "claude", "--all");
+  assert.equal(partial.status, 1);
+  const claudeMissingMid = progress().tasks.filter(
+    (x) => x.role === "claude" && progress().missing.includes(x.file),
+  );
+  assert.equal(claudeMissingMid.length, 1);
+  assert.equal(claudeMissingMid[0].chapter, "cross");
+  const doneDetail = claudeMissingBefore.find((x) => x.chapter !== "cross");
+  assert.ok(existsSync(dir + doneDetail.file));
+  assert.ok(existsSync(dir + doneDetail.file + ".sha256.json"));
+
+  // 失敗要因を外して再実行すると残りの1件（cross）だけ完了する
+  rmSync(cwd + "/fail-cross");
+  const beforeResumeCalls = callsCount();
+  assert.equal(run("--cli", "claude", "--role", "claude", "--all").status, 0);
+  assert.equal(callsCount() - beforeResumeCalls, 1);
+  assert.equal(
+    progress().tasks.filter(
+      (x) => x.role === "claude" && progress().missing.includes(x.file),
+    ).length,
+    0,
+  );
 });

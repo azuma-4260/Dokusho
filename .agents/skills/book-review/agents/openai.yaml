@@ -1,4 +1,4 @@
 interface:
   display_name: "書籍の独立レビュー"
-  short_description: "書名から構造化した論証を原文と照合し、修正と独立再検査を経て登録可否を判定する"
+  short_description: "書名から構造化した論証を1回独立に照合し、修正と機械検証を経て登録可否を判定する"
   default_prompt: "$book-review で指定した書籍を独立にレビューしてください。"
