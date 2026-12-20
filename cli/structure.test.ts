@@ -85,3 +85,32 @@ test("段落の処置漏れ、理由のない除外、統合先のない重複�
   run("余談", "旅の経緯と無関係");
   assert.equal(JSON.parse(readFileSync(join(dir, "coverage.jsonl"), "utf8")).why, "旅の経緯と無関係");
 });
+
+test("Unit 4: stopAfterBlocks で抽出を呼ばずに段落生成だけ正常停止できる", t => {
+  const dir = workspace(t);
+  const chapters = [
+    { id: "c01", title: "一", parts: [{ text: "第一段落。\n\n第二段落。" }] },
+    { id: "c02", title: "二", parts: [{ text: "第三段落。" }] },
+  ];
+  let called = false;
+  const blocks = structure(
+    dir,
+    chapters,
+    "担当者",
+    () => {
+      called = true;
+      throw Error("抽出は呼ばれないはず");
+    },
+    [],
+    { stopAfterBlocks: true },
+  );
+  assert.equal(called, false);
+  assert.equal(blocks?.length, 3);
+  assert.equal(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")).complete, false);
+  const saved = readFileSync(join(dir, "blocks.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map(line => JSON.parse(line));
+  assert.equal(saved.length, 3);
+  assert.equal(saved[0].block, "c01.s01.p01.b01");
+});

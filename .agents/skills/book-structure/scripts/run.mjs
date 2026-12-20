@@ -125,6 +125,93 @@ function input(base) {
   check(pos === chars.length, "source-map 末尾");
   return { chars, pages };
 }
+const nonEmpty = (s) => typeof s === "string" && s.trim().length > 0;
+function validateSkeleton(plan, blocks) {
+  if (plan.skeleton === undefined) return;
+  const sk = plan.skeleton;
+  check(
+    sk && typeof sk === "object" && !Array.isArray(sk),
+    "map.json 暫定骨格の形式を確認",
+  );
+  const chapterIds = new Set(plan.chapters.map((c) => c.id));
+  const blockIds = new Set(blocks.map((b) => b.block));
+  check(
+    Array.isArray(sk.roots) && sk.roots.length > 0,
+    "map.json 暫定骨格 roots を確認",
+  );
+  const rootIds = new Set();
+  for (const r of sk.roots) {
+    check(
+      r &&
+        typeof r === "object" &&
+        nonEmpty(r.id) &&
+        r.id !== "root" &&
+        /^[a-z][a-z0-9_-]{0,63}$/.test(r.id) &&
+        !rootIds.has(r.id) &&
+        nonEmpty(r.title) &&
+        nonEmpty(r.text) &&
+        Array.isArray(r.chapters) &&
+        r.chapters.length > 0 &&
+        r.chapters.every((c) => chapterIds.has(c)) &&
+        Array.isArray(r.blocks) &&
+        r.blocks.length > 0 &&
+        r.blocks.every((b) => blockIds.has(b)),
+      "map.json 暫定骨格 roots 項目を確認 " + (r?.id ?? ""),
+    );
+    rootIds.add(r.id);
+  }
+  check(Array.isArray(sk.terms), "map.json 暫定骨格 terms を確認");
+  const termNames = new Set();
+  for (const t of sk.terms) {
+    check(
+      t &&
+        typeof t === "object" &&
+        nonEmpty(t.name) &&
+        !termNames.has(t.name) &&
+        nonEmpty(t.usage) &&
+        Array.isArray(t.chapters) &&
+        t.chapters.length > 0 &&
+        t.chapters.every((c) => chapterIds.has(c)),
+      "map.json 暫定骨格 terms 項目を確認 " + (t?.name ?? ""),
+    );
+    termNames.add(t.name);
+  }
+  check(
+    Array.isArray(sk.chapters) && sk.chapters.length === plan.chapters.length,
+    "map.json 暫定骨格 chapters 件数を確認",
+  );
+  const seenChapters = new Set();
+  for (const c of sk.chapters) {
+    check(
+      c &&
+        typeof c === "object" &&
+        chapterIds.has(c.id) &&
+        !seenChapters.has(c.id) &&
+        nonEmpty(c.role) &&
+        Array.isArray(c.roots) &&
+        c.roots.every((rid) => rootIds.has(rid)),
+      "map.json 暫定骨格 chapters 項目を確認 " + (c?.id ?? ""),
+    );
+    seenChapters.add(c.id);
+  }
+}
+function assignedRootsFor(plan, chapterId) {
+  if (!plan.skeleton) return undefined;
+  const sk = plan.skeleton;
+  const chEntry = Array.isArray(sk.chapters)
+    ? sk.chapters.find((c) => c.id === chapterId)
+    : null;
+  const assignedIds = new Set(chEntry?.roots ?? []);
+  for (const r of sk.roots ?? []) {
+    if (Array.isArray(r.chapters) && r.chapters.includes(chapterId)) {
+      assignedIds.add(r.id);
+    }
+  }
+  return (sk.roots ?? [])
+    .filter((r) => assignedIds.has(r.id))
+    .map(({ id, title, text }) => ({ id, title, text }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
 function prepare(plan, { chars, pages }) {
   const parts = plan.chapters.flatMap((c) => c.parts);
   check(parts[0]?.start === 0, "map.json 先頭");
@@ -146,7 +233,8 @@ function prepare(plan, { chars, pages }) {
           if (p.start < end && p.end > start) images.add(p.record);
         return { section, page, flags, text: chars.slice(start, end).join("") };
       });
-      return {
+      const assignedRoots = assignedRootsFor(plan, id);
+      const unit = {
         id,
         title,
         parts: ranges,
@@ -154,6 +242,8 @@ function prepare(plan, { chars, pages }) {
         context,
         images: [...images],
       };
+      if (assignedRoots !== undefined) unit.assignedRoots = assignedRoots;
+      return unit;
     },
   );
 }
@@ -243,7 +333,7 @@ function assemble(plan, inputs, merge) {
   }
   return { result: book, mapping, previous: merge.previous, unresolved: [] };
 }
-function main(title) {
+function main(title, { blocksOnly = false } = {}) {
   const base = locate(title);
   const marker = join(base, "structure-status.json");
   save(marker, { ready: false });
@@ -265,6 +355,36 @@ function main(title) {
   );
   save(path("handoff.json"), { ready: false });
   const units = prepare(plan, source);
+  if (blocksOnly) {
+    const blocks = structure(
+      work,
+      units,
+      "Codex",
+      () => {
+        throw Error("段落生成のみ");
+      },
+      [],
+      { stopAfterBlocks: true },
+    );
+    indexBlocks(path, source);
+    validateSkeleton(plan, blocks);
+    console.log(work + "/blocks.jsonl 段落生成完了");
+    return;
+  }
+  if (plan.skeleton !== undefined) {
+    const blocks = structure(
+      work,
+      units,
+      "Codex",
+      () => {
+        throw Error("暫定骨格検証中");
+      },
+      [],
+      { stopAfterBlocks: true },
+    );
+    indexBlocks(path, source);
+    validateSkeleton(plan, blocks);
+  }
   const drafts = new Map();
   const pending = {};
   function draft(id, key) {
@@ -360,10 +480,23 @@ function main(title) {
   });
   console.log(work + "/handoff.json 独立レビュー待ち");
 }
-export { locate, input, prepare, assemble, digest, indexBlocks, structure };
+export {
+  locate,
+  input,
+  prepare,
+  assemble,
+  digest,
+  indexBlocks,
+  structure,
+  validateSkeleton,
+};
 if (import.meta.main ?? (process.argv[1] === fileURLToPath(import.meta.url))) {
   try {
-    main(process.argv[2]);
+    const args = process.argv.slice(2);
+    const blocksOnly = args.includes("--blocks-only");
+    const rest = args.filter((a) => a !== "--blocks-only");
+    check(rest.length === 1, "書名を指定してください");
+    main(rest[0], { blocksOnly });
   } catch (error) {
     console.error(
       error instanceof SyntaxError ? "JSON 構文を確認" : error.message,

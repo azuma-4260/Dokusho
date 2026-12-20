@@ -9,6 +9,7 @@ import {
   digest,
   indexBlocks,
   structure,
+  validateSkeleton,
 } from "../../book-structure/scripts/run.mjs";
 export { locate } from "../../book-structure/scripts/run.mjs";
 
@@ -47,6 +48,14 @@ export function verify(base) {
   );
   const source = input(base);
   same(source.pages, handoff.pages);
+  if (plan.skeleton !== undefined) {
+    const blocks = readFileSync(file("blocks.jsonl"), "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+    validateSkeleton(plan, blocks);
+  }
   const units = prepare(plan, source);
   const drafts = new Map();
   const chapters = units.map((unit) => {

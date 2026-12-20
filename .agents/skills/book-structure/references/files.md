@@ -21,6 +21,8 @@
 
 例の位置を本文に合わせる。最初は0、次の start または末尾までを一部分とする。節、紙面ページ、段落境界が空行で表されない箇所で分ける。ページ不明は null。画像番号から推測しない。章IDは c と数字で固定し、長章の分割にも別IDを使う。章題は共通でよい。context には抽出時に参照した他の範囲のIDを列挙する。任意の revision でその章だけ再抽出できる。問い、暫定命題、話者、用語候補も map.json に残す。
 
+`--blocks-only` を付けてスクリプトを実行すると、章案の抽出を行わず `raw.txt`・`blocks.jsonl`・`locations.jsonl` の生成だけで終了コード0で停止する。詳細作成前に暫定骨格を凍結する場合は、`map.json` に `skeleton` オブジェクト（`roots`: `id`/`title`/`text`/`chapters`/`blocks`、`terms`: `name`/`chapters`/`usage`、`chapters`: `id`/`role`/`roots`）を記述する（`backbone` と `nonBodyOnly` は必須としない）。`skeleton` がある場合、スクリプトは詳細作成前とレビュー入力検証時に実在する章ID・段落ID・仮IDを機械検証し、各章の入力ハッシュにはその章に割り当てた `roots` の `{id, title, text}` だけを含める。`handoff.json` 確定後は骨格を生成時の記録として固定し、レビュー中は `book.json` だけを正とする。
+
 初版は安定した英小文字始まりの書籍IDと版番号1を使う。作業先は対象フォルダの work/書籍ID/v版番号/。レビューを開始した版は固定し、更新時は版を増やす。旧版を残し、必要な章案を新しい作業先へコピーして再検査する。
 
 ## 作業先で Codex が書くもの

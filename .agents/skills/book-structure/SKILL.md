@@ -19,7 +19,7 @@ node .agents/skills/book-structure/scripts/run.mjs '具体と抽象'
 
 完全一致、次に日付接頭辞を除いた一致を使う。候補が複数ならフォルダ名を確認する。[受け入れ形式と作業ファイル](references/files.md)に従い、原画像への対応、図表・漫画・脚注の注記と未解決箇所を確認する。未照合や欠落は画像番号を控え、[book-ocr](../book-ocr/SKILL.md) に戻す。OCR結果を上書きしない。
 
-初回は map.json がないところで止まる。奥付と目次、序文、結語を調べ、Codexが map.json を作る。書誌が確定できない場合だけ不足事項を尋ねる。再開時も章節の境界を確かめて再実行する。
+初回は map.json がないところで止まる。奥付と目次、序文、結語を調べ、Codexが map.json を作る。書誌が確定できない場合だけ不足事項を尋ねる。新版や次書で暫定骨格を先に固めるときは `--blocks-only` で段落生成（`blocks.jsonl` と `locations.jsonl`）だけを完了させ、確定した段落IDを使って `map.json` の `skeleton`（`roots`・`terms`・`chapters`）を詳細作成前に検証・凍結する。章側で見つけた骨格への異論は `unresolved` 経由で `merge.json` に集約し、章ハッシュとの循環を防ぐ。再開時も章節の境界を確かめて再実行する。
 
 ## 章ごとに論証を復元する
 

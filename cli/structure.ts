@@ -101,7 +101,8 @@ export function structure(
   actor: string,
   extract: (id: string, blocks: Block[]) => Extraction,
   integrations: Integration[],
-) {
+  options?: { stopAfterBlocks?: boolean },
+): Block[] | void {
   checkIds(chapters);
   checkIds(integrations);
   const ids = new Set(chapters.map(c => c.id));
@@ -147,6 +148,7 @@ export function structure(
   stage("raw.txt", raw, {}, () => raw);
   const grouped = chapters.map(paragraphs);
   stage("blocks.jsonl", grouped, { raw: current["raw.txt"].outputHash }, () => lines(grouped.flat()));
+  if (options?.stopAfterBlocks) return grouped.flat();
 
   const inputs = new Map<string, Input>();
   const issues = (text: string) => JSON.parse(text).unresolved;
