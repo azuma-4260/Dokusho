@@ -2,7 +2,7 @@ import type { View } from "./viewport.ts";
 
 export type Page = {path: string[]; anchor: string[]; expanded: string[][]; view: View};
 export type Snapshot = {path: string[]; single: boolean; width: number; pages: Page[]};
-type Visit = {path: string[]};
+export type Visit = {path: string[]};
 type Resume = {
   revision: number;
   position: Snapshot | null;

@@ -1,4 +1,4 @@
-import { addVisit, type openPosition, type Page } from "./position.ts";
+import { addVisit, type openPosition, type Page, type Visit } from "./position.ts";
 import { memo } from "./memo.ts";
 import { reading } from "./reading.ts";
 import { element, markOrigin, origins, type Evidence } from "./evidence.ts";
@@ -139,7 +139,7 @@ export function reader(
   status.role = "status";
   section.append(log, status);
   if (!sync) status.textContent = "読書位置を取得できないため、この間の操作は保存されません。";
-  let visits: Parameters<typeof addVisit>[0] = [];
+  let visits: Visit[] = [];
   function record(path: string[]) {
     const next = addVisit(visits, path);
     if (next === visits) return;
