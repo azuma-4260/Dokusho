@@ -1,4 +1,4 @@
-import { flushPositions, openPosition, type Snapshot } from "./position.ts";
+import { addVisit, flushPositions, openPosition, type Snapshot } from "./position.ts";
 
 const saved: Snapshot = {
   path: ["root", "child"], single: false, width: 1200,
@@ -88,3 +88,22 @@ online = true;
 await flushPositions(store, interrupted).catch(() => {});
 await flushPositions(store, interrupted);
 if (!sent) throw Error("未送信の位置が失われました");
+
+if (addVisit(addVisit([], ["root", "child"]), ["root", "child"]).length !== 1) throw Error("直前と同じ経路を履歴に加えました");
+if (addVisit(addVisit(addVisit([], ["root", "child"]), ["root"]), ["root", "child"]).map(item => item.path.join("/")).join() !== "root/child,root,root/child") {
+  throw Error("別の命題を挟んだ再訪を新しい項目として残していません");
+}
+
+entries.clear();
+online = true;
+const cached = await resume();
+online = false;
+await cached.save(saved);
+await cached.save({...saved, pages: [{...saved.pages[0], view: {x: 0, y: 0, scale: 0.8}}]});
+const offline = await resume();
+if (offline.history.length !== 1) throw Error("オフラインで同じ経路の保存を履歴に重ねました");
+await offline.save({...saved, path: ["root"]});
+await offline.save(saved);
+if ((await resume()).history.map(item => item.path.join("/")).join() !== "root/child,root,root/child") {
+  throw Error("オフラインで別の命題を挟んだ再訪を残していません");
+}

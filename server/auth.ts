@@ -259,7 +259,9 @@ async function positions(db: Database, session: Session, match: RegExpExecArray,
   const [latest] = (await db.query<{revision: number; position: unknown; sameDevice: boolean}>(`SELECT revision, position, device_id=$4 AS "sameDevice"
     FROM positions WHERE owner_id=$1 AND book_id=$2 AND version=$3
     ORDER BY revision DESC LIMIT 1`, [...key, session.id])).rows;
-  const {rows: history} = await db.query(`SELECT path FROM events
-    WHERE owner_id=$1 AND book_id=$2 AND version=$3 ORDER BY received_order DESC LIMIT 100`, key);
+  const {rows: history} = await db.query(`SELECT path FROM (
+      SELECT path, received_order, lag(path) OVER (ORDER BY received_order) AS previous FROM events
+      WHERE owner_id=$1 AND book_id=$2 AND version=$3) visits
+    WHERE previous IS DISTINCT FROM path ORDER BY received_order DESC LIMIT 100`, key);
   return json({...(latest ?? {revision: 0, position: null, sameDevice: false}), history});
 }
