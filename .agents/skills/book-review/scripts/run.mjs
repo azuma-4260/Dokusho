@@ -22,6 +22,7 @@ function criteria() {
   return digest(
     [
       "../../../../scripts/review-evidence.mjs",
+      "../../../../scripts/review-decision.mjs",
       "../../../../scripts/book-review.mjs",
       "../../../../scripts/review-reuse.mjs",
       "../../../../scripts/review-skeleton-reuse.mjs",

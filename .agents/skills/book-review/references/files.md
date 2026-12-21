@@ -12,10 +12,10 @@
 
 dir/progress.json の tasks を読み、missing にある作業だけを行う。先に CLI ごとの利用可否、版、送信許可、利用できない理由、対象、代替の本人判断を dir/availability.json に記録する。codex、claude、antigravity をキーに、各値に available（指定CLIで実行できるか）、version（実行版）、destination（推論先）、authorized（実際の実行先が許可済みか）を入れる。可否は真偽値にする。代替時は available を false とし、reason、consent、replacement（代替CLI名）を加える。本人の決定を指す consent は各担当の記録とそろえる。許可がない場合は該当作業を未完のまま保留する。読解担当は利用可能な許可済み環境で別に起動する。出力先は dir からの相対パス file。各担当に自分の作業だけを渡し、渡した入力以外にアクセスさせない。会話履歴を継承させない。作業ごとに別のセッションを使う。
 
-1. 原文抽出（`extract`）は `blocks.jsonl` から決定論的に決まる章グループ（最大3章・72段落・6,000字目安、単独超過は1章）単位で実行し、W/blocks.jsonl の対象原文、前後境界、locations.jsonl、対応画像とOCR注記だけを渡す。map.json、章案、候補、台帳を渡さない。`extract` が全件完了するまで以降は開放しない。
-2. グラフ初読（`reading`）では、D が `r0/graph.json` の骨格だけを読んで四問に答える（`findings` なし）。
-3. 骨格の独立照合（`skeleton`）では、A・B・C・D が最上位命題、最上位接続、用語、問題点を各1回ずつ原文と照合する。A には全章グループの抽出を、D の採点にはその初読の回答を渡す。長い本では骨格の出典段落とその前後を渡す。原文や原画像の追加取得（`needBlocks`）は1回まで。上限を超えたり `unchecked` が残ったりした回は保留とする。
-4. 全員の照合が完了したら `r0/decision.json` に採否と修正案を保存する。修正がある場合は修正後の書籍JSONと段落台帳を `r1` に保存して機械検証を通し、独立再検査は行わずに承認へ進む。
+1. 原文抽出（`extract`）は `blocks.jsonl` から決定論的に決まる章グループ（最大10章・180段落・15,000字目安、単独超過は1章）単位で実行し、W/blocks.jsonl の対象原文（省略した章・節・ページは直前行と同一）、前後境界、OCR注記だけを渡す。原画像（PNG）はOCRに未解決（`unresolved`）があるページか明示指定（`--with-images`）があるときだけ添付する。map.json、章案、候補、台帳を渡さない。`extract` が全件完了するまで以降は開放しない。
+2. グラフ初読（`reading`）では、D が `r0/graph.json` の骨格（冗長な `sources` 一覧と骨格外の子IDを除いた軽量版）だけを読んで四問に答える（`findings` なし）。
+3. 骨格の独立照合（`skeleton`）では、A・B・C・D が最上位命題、最上位接続、用語、問題点を各1回ずつ原文と照合する。A には全章グループの抽出を1つの `claims.json` にまとめて渡し、D の採点には初読の回答を渡す。`coverage.jsonl` は採用以外の行だけを渡し、長い本では骨格の出典段落とその前後を渡す。原文や原画像の追加取得（`needBlocks`）は1回まで。上限を超えたり `unchecked` が残ったりした回は保留とする。
+4. 全員の照合が完了したら `--triage` で指摘関連データだけを抽出した `r0/triage.json` を確認し、採否と修正案を `r0/decision.json` に保存する（`--apply-decision` で最小パッチから自動生成できる）。修正がある場合は修正後の書籍JSONと段落台帳を `r1` に保存して機械検証を通し、独立再検査は行わずに承認へ進む。
 
 各担当には次の形式も渡す。JSONを一時ファイルに書き終えてから file に移す。未完は completed を false とする。完了したファイルの SHA-256 を隣に保存するため、受理後は上書きしない。異常時は未完成のファイルだけをやり直す。保留を解消できない場合は理由と範囲を dir/hold.json に残す。
 
@@ -32,7 +32,7 @@ dir/progress.json の tasks を読み、missing にある作業だけを行う�
 }
 ```
 
-- 配布範囲（`blocks`・`ids`・`scopeHash`）は実行側が記録・検証する。モデルに全件IDの書き写しは求めず、代わりに要注意項目（`implicit`・`interpretation`・`issues`・複数前提接続）ごとの判定と `quoteRange` を `checks` 配列で必須出力させ、スクリプトが原文 `raw` と照合する。`unchecked` が空でない場合や `checks` に `unchecked` がある場合は未シールの保留とし、追加確認後に再実行して復帰する。cli は codex、claude、antigravity（agy）または代替の実名。代替時は unavailable に元の担当が使えなかった理由、consent に本人の決定の記録を加える。未実施の代替を記入しない。progress.json の models で同一モデルの担当を確認する。
+- 配布範囲（`blocks`・`ids`・`scopeHash`）は実行側が記録・検証する。モデルに全件IDの書き写しや `quoteRange` のUTF-16位置計算は求めず、要注意項目（`implicit`・`interpretation`・`issues`・複数前提接続）ごとの判定と該当段落 `raw` からの最短連続抜粋 `quote` を `checks` 配列で出力させ、スクリプトが `quoteRange` を機械算出して原文 `raw` と照合する（`quoteRange` を直接返した場合も同様に検証する）。`unchecked` が空でない場合や `checks` に `unchecked` がある場合は未シールの保留とし、追加確認後に再実行して復帰する。cli は codex、claude、antigravity（agy）または代替の実名。代替時は unavailable に元の担当が使えなかった理由、consent に本人の決定の記録を加える。未実施の代替を記入しない。progress.json の models で同一モデルの担当を確認する。
 - extract と reading は sourceChecked 以降および findings を出力せず、前者は claims（段落IDから抽出内容への対応。主張なしなら理由）、後者は answers（四問順の文字列配列）を入れる。
 - reader の章グループ記録には grades（四問順の判定配列。第三問に限り「原著に例なし」も可）と misattributed（誤帰属数）を追加する。未達と誤帰属は指摘に含める。
 - 指摘IDは全担当で一意にする。重大度は critical、major、minor。指摘なしは空配列。

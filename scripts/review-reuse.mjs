@@ -35,7 +35,9 @@ export function reuseExtract(ctx, version, { preview = false } = {}) {
   );
   const pending = [];
   const sessions = new Set();
+  const verifiedCache = new Map();
   function verifyPrior(p) {
+    if (verifiedCache.has(p.file)) return verifiedCache.get(p.file);
     same(p.input, digest([basename(dir), "extract", p.chapter, p.blocks]));
     same(p.file, "extract/" + p.chapter + "-" + p.input + ".json");
     const path = join(dir, p.file),
@@ -62,21 +64,43 @@ export function reuseExtract(ctx, version, { preview = false } = {}) {
     ok(p.blocks.every((b) => text(row.claims[b])));
     const proof = realpathSync(resolve(dir, row.proof));
     ok(proof.startsWith(realpathSync(dir) + sep));
-    return { p, path, row, proof };
+    const entry = { p, path, row, proof };
+    verifiedCache.set(p.file, entry);
+    return entry;
+  }
+  const byBlock = new Map();
+  for (const p of prior) {
+    for (const b of p.blocks) {
+      if (!byBlock.has(b)) byBlock.set(b, p);
+    }
   }
   for (const t of ctx.tasks.filter((t) => t.role === "extract" && !t.output)) {
-    const exact = prior.find((p) => p.chapter === t.chapter);
+    const exact = prior.find(
+      (p) =>
+        p.chapter === t.chapter &&
+        p.blocks.length === t.blocks.length &&
+        p.blocks.every((b, i) => b === t.blocks[i]),
+    );
     let matched = null;
     if (exact) {
-      same(exact.blocks, t.blocks);
       matched = [verifyPrior(exact)];
     } else {
-      const chapters = t.chapters ?? t.chapter.split("-");
-      const found = chapters.map((ch) => prior.find((p) => p.chapter === ch));
-      if (!found.every(Boolean)) continue;
-      const mergedBlocks = found.flatMap((p) => p.blocks);
-      same(mergedBlocks, t.blocks);
-      matched = found.map((p) => verifyPrior(p));
+      const contributors = [];
+      const seenPrior = new Set();
+      let complete = true;
+      for (const b of t.blocks) {
+        const p = byBlock.get(b);
+        if (!p) {
+          complete = false;
+          break;
+        }
+        if (!seenPrior.has(p.file)) {
+          seenPrior.add(p.file);
+          contributors.push(p);
+        }
+      }
+      if (!complete || !contributors.length) continue;
+      matched = contributors.map((p) => verifyPrior(p));
     }
     if (preview) {
       pending.push(t.chapter);
@@ -85,7 +109,7 @@ export function reuseExtract(ctx, version, { preview = false } = {}) {
     const target = join(ctx.dir, t.file);
     ok(!existsSync(target) && !existsSync(target + ".sha256.json"));
     const scopeHash = digest([[], [...t.blocks].sort()]);
-    if (matched.length === 1) {
+    if (matched.length === 1 && matched[0].p.blocks.length === t.blocks.length) {
       const { p, path, row, proof } = matched[0];
       pending.push([
         target,
@@ -107,8 +131,13 @@ export function reuseExtract(ctx, version, { preview = false } = {}) {
       ]);
     } else {
       const claims = {};
+      const blockToRow = new Map();
       for (const { p, row } of matched) {
-        for (const b of p.blocks) claims[b] = row.claims[b];
+        for (const b of p.blocks) blockToRow.set(b, row.claims[b]);
+      }
+      for (const b of t.blocks) {
+        ok(text(blockToRow.get(b)));
+        claims[b] = blockToRow.get(b);
       }
       const first = matched[0];
       const sub = matched.find((m) => m.row.cli !== "codex");

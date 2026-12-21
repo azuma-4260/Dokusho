@@ -5,6 +5,87 @@ import {
   plan,
 } from "../.agents/skills/book-review/scripts/plan.mjs";
 
+export const SKELETON_EXTRACT_LIMITS = {
+  maxChapters: 10,
+  maxBlocks: 180,
+  maxChars: 15000,
+};
+
+export function slimBlocks(blocks) {
+  let prev = null;
+  return blocks.map((block) => {
+    const out = { block: block.block };
+    if (!prev || block.chapter !== prev.chapter) {
+      if (block.chapter !== undefined) out.chapter = block.chapter;
+    }
+    if (!prev || block.section !== prev.section) {
+      if (block.section !== undefined) out.section = block.section;
+    }
+    if (!prev || block.page !== prev.page) {
+      if (block.page !== undefined) out.page = block.page;
+    }
+    out.raw = block.raw;
+    if (block.clean !== undefined && block.clean !== block.raw)
+      out.clean = block.clean;
+    if (Array.isArray(block.flags) && block.flags.length)
+      out.flags = block.flags;
+    prev = block;
+    return out;
+  });
+}
+
+export function slimCoverage(coverageRows) {
+  const kept = [];
+  const nonBody = [];
+  for (const r of coverageRows) {
+    if (r.status === "採用") continue;
+    if (r.status === "非本文") {
+      nonBody.push(r.block);
+      continue;
+    }
+    kept.push(r);
+  }
+  if (nonBody.length) kept.push({ status: "非本文", blocks: nonBody });
+  return kept;
+}
+
+function slimMeta(meta) {
+  if (!meta || typeof meta !== "object") return meta;
+  if (meta.cover === null) {
+    const { cover, ...rest } = meta;
+    return rest;
+  }
+  return meta;
+}
+
+function pruneNodes(nodes, idSet) {
+  return nodes
+    .filter((x) => idSet.has(x.id))
+    .map((n) => {
+      if (!Array.isArray(n.children)) return n;
+      const kept = n.children.filter((c) => idSet.has(c));
+      if (kept.length === n.children.length) return n;
+      return {
+        ...n,
+        children: kept,
+        subNodeCount: n.children.length - kept.length,
+      };
+    });
+}
+
+export function slimGraph(graph, ids) {
+  const idSet = new Set(ids);
+  const { sources: _sources, ...rest } = graph;
+  return {
+    ...rest,
+    book: slimMeta(graph.book),
+    nodes: pruneNodes(graph.nodes, idSet),
+    edges: graph.edges.filter((x) => idSet.has(x.id)),
+    terms: graph.terms.filter((x) => idSet.has(x.id)),
+    issues: graph.issues.filter((x) => idSet.has(x.id)),
+  };
+}
+
 export function context(blocks, requested) {
   const ids = new Set(requested);
   const indices = new Set();
@@ -70,7 +151,7 @@ export function skeletonPlan(book, blocks, chapters) {
     key: digest(["skeleton", meta, book.roots, graph, selected, watchItems]),
   };
   return {
-    extract: groupChapters(blocks, chapters).map(group => ({
+    extract: groupChapters(blocks, chapters, SKELETON_EXTRACT_LIMITS).map(group => ({
       stage: "extract", chapter: group.id, chapters: group.chapters, blocks: group.blocks, ids: [],
     })),
     reading: [{ ...scope, blocks: [], key: digest(["skeleton-reading", meta, book.roots, graph]) }],
@@ -325,17 +406,24 @@ export function evidenceBook(book, task, blocks) {
   const ids = new Set(task.ids),
     quotes = new Set(task.quotes);
   const raw = new Map(blocks.map((b) => [b.block, b.raw]));
-  const out = { ...book };
-  for (const k of ["nodes", "edges", "terms", "issues", "sources"])
+  const out = { ...book, book: slimMeta(book.book) };
+  out.nodes = pruneNodes(book.nodes, ids);
+  for (const k of ["edges", "terms", "issues", "sources"])
     out[k] = book[k].filter((x) => ids.has(x.id));
   out.sources = out.sources.map((s) => {
     if (!quotes.has(s.id)) return { id: s.id, block: s.block };
     const line = raw.get(s.block);
-    if (line === undefined) return s;
+    if (line === undefined) return { id: s.id, block: s.block, quote: s.quote };
     const start = line.indexOf(s.quote);
     ok(start >= 0);
-    const { quote, ...rest } = s;
-    return { ...rest, quoteRange: [start, start + quote.length] };
+    if (start === 0 && s.quote.length === line.length) {
+      return { id: s.id, block: s.block };
+    }
+    return {
+      id: s.id,
+      block: s.block,
+      quoteRange: [start, start + s.quote.length],
+    };
   });
   return out;
 }
@@ -348,6 +436,9 @@ export function estimate(book, blocks, coverage, chapters, { skeleton = false } 
     (role) => assignments[role],
   );
   const length = (bs) => bs.reduce((n, b) => n + [...b.raw].length, 0);
+  const byteSize = (value) => Buffer.byteLength(JSON.stringify(value));
+  const jsonlBytes = (items) =>
+    items.reduce((n, item) => n + Buffer.byteLength(JSON.stringify(item)) + 1, 0);
   const extraction = Object.fromEntries(
     assignments.extract.map((g) => [
       g.chapter,
@@ -355,15 +446,38 @@ export function estimate(book, blocks, coverage, chapters, { skeleton = false } 
     ]),
   );
   const extract = Object.values(extraction).reduce((n, x) => n + x, 0);
+  let payloadBytes = 0;
+  for (const g of assignments.extract) {
+    const part = context(blocks, g.blocks);
+    payloadBytes += byteSize({ blocks: slimBlocks(part) });
+  }
+  const graphDoc = {
+    ...book,
+    issues: book.issues.filter((x) => x.kind !== "批判"),
+    sources: book.sources.map(({ id }) => ({ id })),
+  };
+  for (const r of assignments.reading) {
+    payloadBytes += byteSize(slimGraph(graphDoc, r.ids));
+  }
   let raw = 0,
     quotes = 0;
   for (const task of verifyTasks) {
     const selected = blocks.filter((b) => task.blocks.includes(b.block));
     raw += length(selected);
-    quotes += evidenceBook(book, task, selected).sources.reduce(
+    const evBook = evidenceBook(book, task, selected);
+    quotes += evBook.sources.reduce(
       (n, s) => n + [...(s.quote ?? "")].length,
       0,
     );
+    const need = new Set(task.blocks);
+    const local = new Set(task.chapters);
+    const filteredCov = coverage.filter(
+      (r) => need.has(r.block) || local.has(r.block.split(".")[0]),
+    );
+    payloadBytes +=
+      byteSize(evBook) +
+      jsonlBytes(slimBlocks(selected)) +
+      jsonlBytes(slimCoverage(filteredCov));
   }
   return {
     extraction,
@@ -376,5 +490,7 @@ export function estimate(book, blocks, coverage, chapters, { skeleton = false } 
     quotes,
     total: extract + raw,
     original: length(blocks),
+    payloadBytes,
+    estimatedInputTokens: Math.ceil(payloadBytes / 2.2),
   };
 }
