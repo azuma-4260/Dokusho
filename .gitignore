@@ -3,3 +3,6 @@ work/
 /books/
 __pycache__/
 *.py[cod]
+
+.vercel/
+.env*

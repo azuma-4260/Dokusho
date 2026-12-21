@@ -1,0 +1,5 @@
+/books/
+/work/
+/.env*
+/.git/
+/node_modules/

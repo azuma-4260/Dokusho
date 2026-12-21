@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 
 const output = "work/web/";
+rmSync(output, { recursive: true, force: true });
 const files = ["index.html", "shelf.css", "app.webmanifest", "icon.svg"];
 const emitted = execFileSync("tsc", ["-p", "web/tsconfig.build.json", "--listEmittedFiles"], {
   encoding: "utf8",

@@ -7,7 +7,7 @@
   },
   "scripts": {
     "typecheck": "node scripts/book-type.mjs --check && tsc -p cli && tsc -p web && tsc -p server",
-    "test": "node --test db/*.test.mjs \"cli/**/*.test.ts\" \"web/**/*.test.ts\" \"server/**/*.test.ts\" server/auth.test.mjs",
+    "test": "node --test db/*.test.mjs \"cli/**/*.test.ts\" \"web/**/*.test.ts\" \"server/**/*.test.ts\" server/auth.test.mjs server/deployment.test.mjs",
     "generate:book-type": "node scripts/book-type.mjs",
     "validate": "node cli/validate-command.ts",
     "import": "node cli/import-command.ts",

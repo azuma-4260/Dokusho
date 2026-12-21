@@ -23,3 +23,30 @@
 - 署名や認証要求との対応が不正な応答を拒否しました。ログアウトのフォーム送信後は Cookie を削除する応答を確認しました。
 
 実際の認証サービスとの接続、実機でのブラウザ再起動、オフライン閲覧は検証していません。
+
+## #52 隔離HTTPS環境の構築
+
+Vercelは既存のTypeScript製Webを静的配信し、`api/handler.ts` の1関数に `/api/*` と `/auth/*` を接続する。Next.jsへの移行は不要。認証と本棚の処理は `auth` と `oidc` をそのまま利用し、サーバーが受け取ったURLのオリジンを環境変数と照合する。接続・認証サービスのエラーは詳細を返さず503とし、次回に初期化を再試行する。
+
+### 設定手順
+
+1. VercelのHobbyチームに専用試験プロジェクトを作る。GitHubのDokushoだけを接続する。Framework PresetはOther、Node.jsは24系。ビルド設定は `vercel.json` のとおりにする。試験用URLを確定し、本番の書籍を送らない。
+2. Google Cloudに隔離試験用のOAuthクライアントを作る。Web applicationを選び、テストユーザーとして本人を指定する。承認済みリダイレクトURIは `https://試験用ホスト/auth/callback` の1件。要求するスコープは `openid` のみ。課金アカウントを作成・接続しない。 [GoogleのOIDC設定](https://developers.google.com/identity/openid-connect/openid-connect) を参照。
+3. #51の隔離DBの管理接続で、本人が確認したGoogleの `sub` を使い、試験用の所有者を登録する。`issuer` は `https://accounts.google.com`。Googleでログインして取得した本人の識別子を管理操作で照合し、メールアドレスや初回アクセスでは登録しない。架空所有者と試験証跡は変更しない。新しい試験用所有者・架空書籍IDを使う。
+4. [DB初期化手順](../db/README.md) に従い、専用の制限ログインを作る。Webは `dokusho_web` だけ、CLIは `dokusho_import` だけを継承することを確認する。Vercelに管理用URLやCLI用URLを設定しない。
+5. 以下をVercelの試験プロジェクトのサーバー環境変数に設定する。識別子・秘密値はコードや記録に書かない。接続URLは `sslmode=verify-full` を指定する。
+
+| 変数名 | 値 |
+|---|---|
+| `DOKUSHO_ORIGIN` | 末尾のスラッシュがない固定のHTTPS試験オリジン |
+| `DOKUSHO_WEB_DATABASE_URL` | 隔離DBのWeb用制限接続URL |
+| `GOOGLE_CLIENT_ID` | Googleの試験用クライアントID |
+| `GOOGLE_CLIENT_SECRET` | 同クライアントの秘密値 |
+
+6. 試験用URLで、Cookieなしの `/api/session`、`/api/shelf`、書籍・メモの直接取得が401になることを確認する。Googleで本人と未登録者を別々に試し、未登録者は403になることを確認する。本人ログイン時の303応答に独立したSet-Cookieが2本あること、CSRF不一致は403になること、非公開応答が `private, no-store` であることを確認する。
+7. PCのCLIから許可された架空書籍を登録する。登録前後の本棚、版一覧、manifestのハッシュ、全チャンクを照合する。再デプロイはしない。
+8. 静的配信物・ビルドログ・実行ログに書籍・秘密値が含まれないことを確認する。不一致、公開データ、利用枠不足があればデプロイを停止し、試験用の接続ログインとOAuthクライアントを無効化する。既存の#51DBとバックアップを保持する。
+
+### 検証状況
+
+ローカルでは `node --test server/deployment.test.mjs` により、架空の認証応答と一時DBで固定オリジン、401、CSRFの403、2本のCookie、非キャッシュ、本棚取得、初期化失敗時の503と再試行を確認した。Vercelの実ルーティング、Googleの実認証、実ネットワークのCookie転送とログ、実DBの本棚取得は未検証。これらの確認後に試験用URLと実測結果を追記する。
