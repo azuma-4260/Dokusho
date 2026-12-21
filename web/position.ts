@@ -2,12 +2,17 @@ import type { View } from "./viewport.ts";
 
 export type Page = {path: string[]; anchor: string[]; expanded: string[][]; view: View};
 export type Snapshot = {path: string[]; single: boolean; width: number; pages: Page[]};
+type Visit = {path: string[]};
 type Resume = {
   revision: number;
   position: Snapshot | null;
   sameDevice: boolean;
-  history: {path: string[]}[];
+  history: Visit[];
 };
+
+export function addVisit(history: Visit[], path: string[]) {
+  return history[0]?.path.join("/") === path.join("/") ? history : [{path}, ...history];
+}
 
 export type PositionStore = {
   get<T>(key: string): Promise<T | undefined>;
@@ -94,7 +99,7 @@ export async function openPosition(id: string, version: number, width: number, r
       if (!local || local.conflict) throw Error(conflictMessage);
       local.position = position;
       local.sameDevice = true;
-      local.history = [{path: position.path}, ...local.history].slice(0, 100);
+      local.history = addVisit(local.history, position.path).slice(0, 100);
       local.queue.push(update);
       await store.put(key, local);
       try {
