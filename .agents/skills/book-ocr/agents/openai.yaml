@@ -1,4 +1,4 @@
 interface:
   display_name: "書籍OCR"
-  short_description: "縦書きの書籍画像を二つのOCRで読み取り、原画像と照合する"
+  short_description: "書籍PNGを二系統OCRで完全機械処理し、text.txtとsource-map.jsonを生成する"
   default_prompt: "$book-ocr で指定した本のPNGを文字起こししてください。"
