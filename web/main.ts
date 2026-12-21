@@ -149,7 +149,7 @@ async function start() {
       status.textContent = (offline ? "オフライン・" : "") + results.length + "冊";
       books.replaceChildren(...results.map(book => covers.get(book)!));
     };
-    if (storage) exit.before("開いた本をこの端末に保存します。");
+    if (storage) exit.before(element("small", "開いた本をこの端末に保存します。"));
     query.disabled = false;
     query.oninput = render;
     render();

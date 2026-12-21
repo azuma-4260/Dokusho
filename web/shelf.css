@@ -7,7 +7,10 @@ body {
   font: 1rem/1.7 system-ui, sans-serif;
 }
 header, h1, h2, #books button { font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; }
-header { letter-spacing: .4em; border-bottom: 1px solid #bbb6a9; padding-bottom: .8rem; }
+header { display: flex; align-items: center; gap: .8rem; border-bottom: 1px solid #bbb6a9; padding-bottom: .8rem; }
+header span { flex: none; letter-spacing: .4em; }
+header small { flex: 1; }
+header button { flex: none; margin-left: auto; min-height: 44px; }
 label, #status { font-size: .85rem; }
 input, button { font: inherit; color: inherit; padding: .5rem .8rem; }
 input { display: block; width: min(100%, 32rem); margin-top: .5rem; border: 1px solid #998; }
