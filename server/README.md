@@ -49,4 +49,41 @@ Vercelは既存のTypeScript製Webを静的配信し、`api/handler.ts` の1関�
 
 ### 検証状況
 
-ローカルでは `node --test server/deployment.test.mjs` により、架空の認証応答と一時DBで固定オリジン、401、CSRFの403、2本のCookie、非キャッシュ、本棚取得、初期化失敗時の503と再試行を確認した。Vercelの実ルーティング、Googleの実認証、実ネットワークのCookie転送とログ、実DBの本棚取得は未検証。これらの確認後に試験用URLと実測結果を追記する。
+ローカルでは `node --test server/deployment.test.mjs` により、架空の認証応答と一時DBで固定オリジン、401、CSRFの403、2本のCookie、非キャッシュ、本棚取得、初期化失敗時の503と再試行を確認した。
+
+### DBの準備に使うスクリプト
+
+どちらもリポジトリのルートで実行する。#51の隔離DBの管理用直接接続URLは非表示入力で渡し、子プロセスには渡さない。
+
+- `zsh db/issue52-web-login.sh`：本人のGoogleの `sub` を `issue52-owner`（issuer `https://accounts.google.com`）として登録し、`dokusho_web` だけを継承する `dokusho_web_issue52`（30日で失効）を作る。パスワードはDB内で生成し、実際に接続して書籍の参照ができること、所有者の追加と表の作成が拒否されることを確かめる。Web用の接続URL（プーリング経由、`sslmode=verify-full`）は表示せず、クリップボードにだけコピーする。作成済みなら作り直さない。作り直すときは管理接続で `DROP ROLE dokusho_web_issue52;` を実行してから再実行し、Vercelの値も差し替えて再デプロイする。
+- `zsh db/issue52-import.sh`：`dokusho_import` だけを継承する1時間のログインを作り、実際のCLIで架空の書籍 `issue52-choice`（`examples/sample-book.json` のIDだけ変更）を `issue52-owner` に登録する。事前確認、登録、同じ版の再送を行い、終了時にログインを削除する。
+
+### 実測の記録（2026-12-21）
+
+試験用URLは `https://dokusho-issue52-test.vercel.app`（VercelのHobby、GitHubの `main` から自動デプロイ）。Googleの試験用プロジェクト「Dokusho Issue52 Test」のWebクライアントを使い、承認済みリダイレクトURIは `/auth/callback` の1件。DBは#51の `dokusho-issue51-test` / `dokusho_test`。
+
+- 環境変数4つを設定して再デプロイする前は、`/api/session` が503を返した。設定後は401になった。
+- Cookieなしでは `/api/session`、`/api/shelf`、版一覧・manifest・本文チャンク、読書位置、保留メモがすべて401、`Cache-Control: private, no-store`。別Originからのログイン開始は403、Cookieなしのコールバックは401。
+- ログイン開始は303でGoogleへ移り、`scope=openid`、戻り先は試験用URLの `/auth/callback`、PKCEはS256。ログイン試行のCookieは `__Host-` 接頭辞付きで `Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600`。
+- 本人のGoogleアカウントでログインし、端末一覧に移った。`/api/session` は200で端末1台、`/api/shelf` は200、どちらも `private, no-store`。ログアウトの要求は、CSRFの値が違う場合も無い場合も403で、セッションは残った。
+- `zsh db/issue52-import.sh` で架空書籍を登録した。事前確認で版は増えず、登録後の再送は「登録済み」で版は1つのまま。再デプロイせずに本棚に「選び直す自由」1冊が表示された。Webから取得した本文チャンク（1個、2918バイト）を展開したSHA-256は、manifestとCLIの記録した値 `ceff9e89cefb7f08b3ddf5a6f6d6c13fdb3c6b8917e80667c4f0a3b96ce58ab3` と一致した。
+- 画面のログアウト後は、セッション・本棚・本文チャンクが401になった。
+- 配信しているHTML・JS・CSS・マニフェスト・Service Worker（13ファイル）に、DBの接続先、Googleのクライアント情報、環境変数名、書籍の書名・著者は含まれない。`/server/auth.ts`、`/api/handler.ts`、`/package.json`、`/.env`、`/examples/sample-book.json` は404。Gitの追跡ファイルにもクライアントIDや接続先は含まれない。
+- ビルドログに秘密値は出ていない。実行ログは確認時点で0件。ビルドログには、Vercelによる関数の型検査で TS5097（`.ts` 拡張子付きのimport）が4件出る。ルートに `tsconfig.json` がないためで、ビルド・デプロイ・関数の動作には影響していない。
+
+未確認の項目:
+
+- 登録していないGoogleアカウントのログインが403になること。Googleが既存の許可を覚えていて、同じブラウザーではアカウント選択が出なかった。シークレットウィンドウでの確認は、利用者の判断で今回は行っていない。ローカルの `server/auth.test.mjs` では、未登録の識別子が403になることを確認している。
+- コールバック応答で2本のSet-Cookieが届くこと。ブラウザーの通信記録はGoogleとの行き来で消え、ヘッダーを読めなかった。ログイン後にセッションが有効だったので、セッションのCookieは届いている。ログイン試行のCookieが削除されたかは確かめていない。
+- iPhoneからのログイン（#49で行う）。
+
+### 停止と復旧
+
+不一致や公開データ、利用枠の不足が見つかった場合は、次の順で止める。
+
+1. Vercelの試験プロジェクトで `DOKUSHO_WEB_DATABASE_URL` を削除して再デプロイする。APIは503になり、DBに接続しなくなる。
+2. 隔離DBの管理接続で `DROP ROLE dokusho_web_issue52;` を実行する。期限前でもWebからは接続できなくなる。
+3. 必要ならGoogle Cloudの試験用OAuthクライアントを削除する。
+4. #51のDB・架空所有者・復元先・バックアップは残す。
+
+復旧するときは、`zsh db/issue52-web-login.sh` を再実行して新しいURLを設定し、再デプロイする。
