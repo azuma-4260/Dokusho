@@ -78,6 +78,10 @@ CREATE TRIGGER immutable_edition
   BEFORE UPDATE OR DELETE ON editions
   FOR EACH ROW EXECUTE FUNCTION reject_immutable_change('editions are immutable');
 
+CREATE TRIGGER immutable_owner_id
+  BEFORE UPDATE OF owner_id ON owners
+  FOR EACH ROW EXECUTE FUNCTION reject_immutable_change('owner id is immutable');
+
 CREATE TRIGGER immutable_book_owner
   BEFORE UPDATE OF owner_id ON books
   FOR EACH ROW WHEN (OLD.owner_id IS DISTINCT FROM NEW.owner_id)
@@ -96,6 +100,10 @@ CREATE TABLE notes (
   FOREIGN KEY (owner_id, book_id) REFERENCES books (owner_id, book_id),
   FOREIGN KEY (book_id, version) REFERENCES editions (book_id, version)
 );
+
+CREATE TRIGGER immutable_note_id
+  BEFORE UPDATE OF note_id ON notes
+  FOR EACH ROW EXECUTE FUNCTION reject_immutable_change('note id is immutable');
 
 CREATE TABLE note_migrations (
   owner_id text,

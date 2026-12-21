@@ -16,6 +16,12 @@ test("承認済みの版だけを一度登録し、移行失敗時と旧版復�
   t.after(() => db.close());
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   await db.exec(readFileSync("db/schema.sql", "utf8"));
+  await db.exec(readFileSync("db/roles.sql", "utf8"));
+  async function asRole(database, role, action) {
+    await database.exec(`SET ROLE ${role}`);
+    try { return await action(); }
+    finally { await database.exec("RESET ROLE"); }
+  }
   await db.exec("INSERT INTO owners VALUES ('me','issuer','subject')");
   await db.exec("INSERT INTO owners VALUES ('other','issuer','other')");
   for (const owner of ["me", "other"]) {
@@ -26,7 +32,7 @@ test("承認済みの版だけを一度登録し、移行失敗時と旧版復�
   const reader = handle => (path, owner = "me") => handle(new Request(origin + path, {
     headers: owner ? {cookie: "__Host-session=" + owner} : {},
   }));
-  const get = reader(auth(db, origin));
+  const get = reader(request => asRole(db, "dokusho_web", () => auth(db, origin)(request)));
   assert.equal((await get("/api/shelf")).status, 200);
   assert.deepEqual(await (await get("/api/shelf")).json(), []);
   const doc = JSON.parse(readFileSync("examples/sample-book.json", "utf8"));
@@ -47,7 +53,7 @@ test("承認済みの版だけを一度登録し、移行失敗時と旧版復�
     }));
   }
   const run = (mode = "--commit", limit = 1_000_000_000) =>
-    importBook(db, "me", join(dir, "book.json"), dir, join(dir, "review.json"), mode, limit);
+    asRole(db, "dokusho_import", () => importBook(db, "me", join(dir, "book.json"), dir, join(dir, "review.json"), mode, limit));
   const state = async () => (await db.query(`
     SELECT current_version, metadata->>'title' AS title,
       (SELECT count(*)::int FROM editions) AS versions FROM books`)).rows;
@@ -163,7 +169,7 @@ test("承認済みの版だけを一度登録し、移行失敗時と旧版復�
     const backup = await db.dumpDataDir();
     const restored = new PGlite({ loadDataDir: backup });
     t.after(() => restored.close());
-    const read = reader(auth(restored, origin));
+    const read = reader(request => asRole(restored, "dokusho_web", () => auth(restored, origin)(request)));
     for (const path of ["/api/shelf", versions, "/api/pending/choice/3",
       "/api/memos/choice/1/node/b", "/api/memos/choice/2/node/i",
       "/api/memos/choice/3/node/a", "/api/memos/choice/3/node/second"]) {
