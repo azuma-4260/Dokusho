@@ -14,10 +14,18 @@ export const importLogin = "dokusho_import_issue52";
 export const bookId = "issue52-choice";
 const limit = 1_000_000_000;
 
-export function fixture(dir) {
+// Edition 2 (#49, T6) splits node i in two, so memos on edition 1's i are held for review.
+export function fixture(dir, version = 1) {
   const doc = JSON.parse(readFileSync("examples/sample-book.json", "utf8"));
   assert.equal(doc.book.fictional, true);
   doc.book.id = bookId;
+  if (version === 2) {
+    doc.book.version = 2;
+    const i = doc.nodes.find(n => n.id === "i");
+    doc.nodes.push({...i, id: "second", text: "後半"});
+    i.text = "前半";
+    doc.nodes.find(n => n.id === "b").children.push("second");
+  } else assert.equal(version, 1);
   const save = (file, data) => {
     writeFileSync(join(dir, file), data, {mode: 0o600});
     return sha256(Buffer.from(data));
@@ -32,6 +40,7 @@ export function fixture(dir) {
 }
 
 async function main() {
+  const version = Number(process.argv[2] ?? 1);
   const admin = adminConnection(process.env.DOKUSHO_ADMIN_DATABASE_URL);
   const db = new Client({connectionString: admin.toString(), connectionTimeoutMillis: 10000});
   const dir = mkdtempSync(join(tmpdir(), "dokusho-issue52-"));
@@ -57,7 +66,7 @@ async function main() {
     url.username = importLogin;
     url.password = password;
 
-    const {digest} = fixture(dir);
+    const {digest} = fixture(dir, version);
     const env = {...process.env, DOKUSHO_DATABASE_URL: url.toString(), DOKUSHO_OWNER_ID: ownerId, DOKUSHO_DB_LIMIT_BYTES: String(limit)};
     delete env.DOKUSHO_ADMIN_DATABASE_URL;
     delete env.DOKUSHO_GOOGLE_SUBJECT;
@@ -75,11 +84,11 @@ async function main() {
     const out = cli("--commit");
     console.log(`PASS: ${/登録済み/.test(out) ? "登録済み（同じ版）" : "登録完了"}`);
     assert.match(cli("--commit"), /登録済み/);
-    assert.equal(await editions(), 1);
+    assert.equal(await editions(), version);
     console.log("PASS: 同じ版の再送で版が増えない");
-    const {rows:[edition]} = await db.query("SELECT b.owner_id, b.current_version, e.digest FROM books b JOIN editions e USING (book_id) WHERE book_id=$1", [bookId]);
-    assert.deepEqual(edition, {owner_id: ownerId, current_version: 1, digest});
-    console.log(`PASS: ${bookId} 第1版を ${ownerId} に登録。digest=${digest}`);
+    const {rows:[edition]} = await db.query("SELECT b.owner_id, b.current_version, e.digest FROM books b JOIN editions e ON e.book_id=b.book_id AND e.version=$2 WHERE b.book_id=$1", [bookId, version]);
+    assert.deepEqual(edition, {owner_id: ownerId, current_version: version, digest});
+    console.log(`PASS: ${bookId} 第${version}版を ${ownerId} に登録し、現行版にした。digest=${digest}`);
   } finally {
     if (created) {
       try { await db.query(`DROP ROLE ${importLogin}`); console.log(`${importLogin} を削除しました`); }

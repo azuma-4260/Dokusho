@@ -10,4 +10,4 @@ read -rs 'DOKUSHO_ADMIN_DATABASE_URL?Neon管理用の直接接続URL（dokusho-i
 echo
 export DOKUSHO_ADMIN_DATABASE_URL
 trap 'unset DOKUSHO_ADMIN_DATABASE_URL' EXIT
-node db/issue52-import.mjs
+node db/issue52-import.mjs "$@"
