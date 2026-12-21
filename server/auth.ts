@@ -49,7 +49,7 @@ function devicePage(devices: Device[], current: string, csrf: string) {
       </form></li>`;
   });
   return reply(200, formHeaders, `<!doctype html>
-<html lang="ja"><title>ログイン中の端末</title>
+<html lang="ja"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ログイン中の端末</title>
 <h1>ログイン中の端末</h1><p>日時は協定世界時（UTC）です。</p>
 <ul>${forms.join('')}</ul></html>`);
 }
@@ -63,7 +63,7 @@ export function auth(db: Database, origin: string, provider: ReturnType<typeof o
 
     if (route === 'GET /auth/login') {
       return reply(200, formHeaders, `<!doctype html>
-<html lang="ja"><title>読書にログイン</title>
+<html lang="ja"><meta name="viewport" content="width=device-width, initial-scale=1"><title>読書にログイン</title>
 <form method="post">
 <button formaction="/auth/login">今回だけログイン</button>
 <button formaction="/auth/login?remember=1">この端末でログイン状態を保持</button>

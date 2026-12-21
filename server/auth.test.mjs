@@ -34,6 +34,8 @@ test('本人確認と端末ごとの期限、更新、失効', async t => {
   const session = (cookie = '') => request('/api/session', cookie);
   const loginPage = await request('/auth/login');
   assert.equal(loginPage.headers.get('referrer-policy'), 'same-origin');
+  const phoneWidth = /<meta name="viewport" content="width=device-width, initial-scale=1">/;
+  assert.match(await loginPage.text(), phoneWidth);
   for (const source of ['null', 'https://other.example'])
     assert.equal((await request('/auth/login', '', '', source)).status, 403);
   assert.equal((await session()).status, 401);
@@ -51,7 +53,9 @@ test('本人確認と端末ごとの期限、更新、失効', async t => {
   assert.equal(trusted.headers.get('location'), '/auth/devices');
   const page = await request('/auth/devices', first);
   assert.equal(page.headers.get('referrer-policy'), 'same-origin');
-  assert.match(await page.text(), /ログアウト/);
+  const devices = await page.text();
+  assert.match(devices, /ログアウト/);
+  assert.match(devices, phoneWidth);
   const shared = await login(false);
   assert.doesNotMatch(shared.headers.getSetCookie()[0], /Expires|Max-Age/i);
   const second = cookieOf(shared);
