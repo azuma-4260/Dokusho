@@ -8,7 +8,12 @@ Object.defineProperty(globalThis, "localStorage", {value: {
   setItem: (key: string, value: string) => entries.set(key, value),
 }});
 Object.assign(globalThis, {
-  document: {body: {replaceChildren(message: string) { screen = message; }}},
+  document: {
+    createElement: () => ({}),
+    body: {replaceChildren(...nodes: (string | {textContent: string; href: string})[]) {
+      screen = nodes.map(node => typeof node === "string" ? node : `[${node.textContent}](${node.href})`).join("");
+    }},
+  },
   indexedDB: {open() { throw Error("端末の保存領域を開けません"); }},
 });
 
@@ -23,7 +28,7 @@ for (const status of [401, 403, 503, 0]) {
   };
   const result = await request("/api/session").catch(error => error);
   if (status === 401 || status === 403) {
-    if (entries.has(key) || !screen.includes("ログイン") || result instanceof Offline) {
+    if (entries.has(key) || !screen.includes("](/auth/login)") || result instanceof Offline) {
       throw Error(status + " で保存版をロックできません");
     }
   } else if (!entries.has(key) || (result instanceof Offline) !== (status === 0)) {
