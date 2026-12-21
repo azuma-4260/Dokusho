@@ -4,7 +4,7 @@
   "buildCommand": "npm run build:web",
   "outputDirectory": "work/web",
   "functions": {
-    "api/handler.ts": {"excludeFiles": "{books,work,examples,prototype}/**"}
+    "api/handler.ts": {"includeFiles": "server/{deployment,auth,oidc,position}.ts", "excludeFiles": "{books,work,examples,prototype}/**"}
   },
   "routes": [
     {

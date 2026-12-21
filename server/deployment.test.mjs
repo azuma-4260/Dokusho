@@ -56,3 +56,8 @@ test('deployment fails closed without leaking errors or caching a failed initial
     assert.equal((await invalid(request)).status, 503);
   }
 });
+
+test('Vercel package includes the TypeScript modules loaded by the function at runtime', async () => {
+  const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  assert.equal(config.functions['api/handler.ts'].includeFiles, 'server/{deployment,auth,oidc,position}.ts');
+});
