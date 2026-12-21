@@ -71,11 +71,12 @@ Vercelは既存のTypeScript製Webを静的配信し、`api/handler.ts` の1関�
 - 配信しているHTML・JS・CSS・マニフェスト・Service Worker（13ファイル）に、DBの接続先、Googleのクライアント情報、環境変数名、書籍の書名・著者は含まれない。`/server/auth.ts`、`/api/handler.ts`、`/package.json`、`/.env`、`/examples/sample-book.json` は404。Gitの追跡ファイルにもクライアントIDや接続先は含まれない。
 - ビルドログに秘密値は出ていない。実行ログは確認時点で0件。ビルドログには、Vercelによる関数の型検査で TS5097（`.ts` 拡張子付きのimport）が4件出る。ルートに `tsconfig.json` がないためで、ビルド・デプロイ・関数の動作には影響していない。
 
-未確認の項目:
+- コールバック応答のヘッダーは `zsh server/issue52-cookie-check.sh` で確かめた。curlでログインを始めてログイン試行のCookieを保持し、Googleの画面だけをブラウザーで通す。ブラウザー側のコールバックはCookieがないため401になり、認可コードは使われない。そのURLを非表示入力でスクリプトに渡すと、保持したCookieでコールバックを開く。結果は303、`private, no-store`、Set-Cookieは独立した2本だった。`__Host-session`（`Path=/; Secure; HttpOnly; SameSite=Lax`、「今回だけ」なのでMax-Ageなし）と、ログイン試行を消す `__Host-login`（`Max-Age=0`）。続く `/api/session` は200、CSRF付きのログアウトは204、その後の `/api/session` は401。
 
-- 登録していないGoogleアカウントのログインが403になること。Googleが既存の許可を覚えていて、同じブラウザーではアカウント選択が出なかった。シークレットウィンドウでの確認は、利用者の判断で今回は行っていない。ローカルの `server/auth.test.mjs` では、未登録の識別子が403になることを確認している。
-- コールバック応答で2本のSet-Cookieが届くこと。ブラウザーの通信記録はGoogleとの行き来で消え、ヘッダーを読めなかった。ログイン後にセッションが有効だったので、セッションのCookieは届いている。ログイン試行のCookieが削除されたかは確かめていない。
-- iPhoneからのログイン（#49で行う）。
+完了条件から外した項目と対象外:
+
+- 登録していないGoogleアカウントのログインが403になることは、実環境では確かめていない。利用者の判断で#52の完了条件から外した。Googleが既存の許可を覚えていて、同じブラウザーではアカウント選択が出なかった。ローカルの `server/auth.test.mjs` では、未登録の識別子が403になることを確認している。
+- iPhoneからのログインは#49で行う。
 
 ### 停止と復旧
 
