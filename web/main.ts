@@ -5,6 +5,7 @@ import { element, evidence } from "./evidence.ts";
 import { reader } from "./reader.ts";
 import { indexShelf, loadShelf } from "./shelf.ts";
 import { loadEdition } from "./edition.ts";
+import { switchVersion, watchVersion } from "./update.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 
 type Book = BookDocument["book"];
@@ -18,8 +19,21 @@ const toolbar = document.querySelector<HTMLElement>(".reader-bar")!;
 const closeBook = () => dialog.close();
 
 const key = (book: Book) => "book:" + book.id + ":" + book.version;
-const shell = navigator.serviceWorker?.register("/sw.js")
-  .then(() => navigator.serviceWorker.ready).catch(() => undefined);
+const registered = navigator.serviceWorker?.register("/sw.js");
+const shell = registered?.then(() => navigator.serviceWorker.ready).catch(() => undefined);
+void registered?.then(offerUpdate).catch(() => {});
+
+function offerUpdate(registration: ServiceWorkerRegistration) {
+  const notice = document.querySelector<HTMLElement>("#update")!;
+  notice.querySelector("button")!.onclick = () => switchVersion(registration, () => location.reload());
+  watchVersion(registration, () => { notice.hidden = false; });
+  function look() {
+    if (document.visibilityState === "visible") void registration.update().catch(() => {});
+  }
+  document.addEventListener("visibilitychange", look);
+  window.addEventListener("pageshow", look);
+  window.addEventListener("online", look);
+}
 
 async function openBook(selected: Book, node?: string) {
   document.querySelector("#title")!.textContent = selected.title;

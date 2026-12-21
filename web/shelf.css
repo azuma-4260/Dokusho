@@ -11,6 +11,7 @@ header { display: flex; align-items: center; gap: .8rem; border-bottom: 1px soli
 header span { flex: none; letter-spacing: .4em; }
 header small { flex: 1; }
 header button { flex: none; margin-left: auto; min-height: 44px; }
+#update button { margin-left: .8rem; min-height: 44px; }
 label, #status { font-size: .85rem; }
 input, button { font: inherit; color: inherit; padding: .5rem .8rem; }
 input { display: block; width: min(100%, 32rem); margin-top: .5rem; border: 1px solid #998; }
