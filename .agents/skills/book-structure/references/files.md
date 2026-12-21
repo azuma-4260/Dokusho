@@ -25,7 +25,20 @@
 
 初版は安定した英小文字始まりの書籍IDと版番号1を使う。作業先は対象フォルダの work/書籍ID/v版番号/。レビューを開始した版は固定し、更新時は版を増やす。旧版を残し、必要な章案を新しい作業先へコピーして再検査する。
 
-## 作業先で Codex が書くもの
+## 機械補助コマンド（トークン最適化経路）
+
+`node .agents/skills/book-structure/scripts/run.mjs '書名'` に次のフラグを渡すと、手作業の転記や文字位置計算を機械処理へ移しつつ、標準形式の `map.json`・`cXX.json`・`merge.json` を生成できる（生成物は従来の通常実行・`book-review` の `verify()` と完全互換）。本文は既定では標準出力に出さず、`books/` 配下の作業ファイルへ保存する。
+
+- `--scan [--pages 1-6,125-128] [--notes] [--stdout]`: `OCR/text.txt`・`source-map.json`・`checked/*.json` を走査し、`work/scan.txt` にページ別の文字位置範囲・冒頭抜粋・見出し候補・注記件数を出す。`--pages` 指定ページだけ全文を展開し、`--notes` で全注記一覧を含める。
+- `--map [--in <file>]`: 標準入力またはファイルから短縮マップ仕様（`image` 1始まり、`anchor`、または検証済み `images:[from,to]` + `pages:{"5":"3"}`）を読み、正確な Unicode コードポイント `start` を計算して `map.json` を書き出し、`--blocks-only` まで実行する。ページ番号が未指定の区間は `page: null` となり、画像番号から推測しない。
+- `--pack [c01,c02] [--stdout]`: 未作成または更新が必要な章（指定時はその章）について、重複ヘッダと `raw`/`clean` 二重出力を省いた圧縮章パケットを `work/書籍ID/v版番号/packets/cXX.txt` に生成する。段落は `B1`..`Bn`、複数文は文番号 `1:`..`k:` で出力し、該当画像の OCR `notes`・割当 `skeleton`・`context` 章の要旨だけを添付する。
+- `--draft cXX [--in <file>]`: 短縮章案 JSON を読み込み、標準形式の `cXX.json` を生成して即時検査する。`input` ハッシュは自動計算し、`children: []` や空配列は補完する。`refs` には `"B3"`（段落全体）・`"B3:1-2"`（文番号範囲）・`"B3@開始語..終了語"` / `"B3@抜粋"`（改行跨ぎ対応の原文切り出し）・`"c01.s01.p01.b01:2"`（他章参照）を使え、`sources`（`chapter`/`section`/`page`/`quote`）を重複排除して自動生成する。`coverage` は引用された自章段落を自動で `採用` にするため、非採用段落（`重複`/`余談`/`非本文`/`保留`）だけを記載すればよい（処置漏れ・形式誤り・長文転記警告はその場で検出する）。
+- `--pack-merge [--stdout]`: 全章案から出典本文と台帳を除いた圧縮統合ダイジェスト（未解決参照・最上位候補・重複用語・新版時の前版差分）を `packets/merge.txt` に生成する。
+- `--merge [--in <file>] [--no-run]`: 短縮統合 JSON から標準形式の `merge.json` を生成し、既定でそのまま最終統合・`validate`・`handoff.json` 生成まで完了する。`book.id`/`version` と `input` ハッシュを自動補完し、`nodes`/`edges`/`terms`/`issues` に既存 ID を書いた場合は変更項目だけ渡す部分パッチとして章案と合成する。`aliases` を渡すと参照先・統合先出典・該当章案の `coverage.ids` まで機械的に書き換える。`version > 1` で前版 `book.json` がある場合は、維持・統合された旧 ID の `previous` を自動生成し、前版から消えた ID だけ `previousOverrides` を必須要求する。
+- `--reading [r1,r2] [--stdout]`: `book.json` から `批判` を非表示にし出典本文を省いた読解点検用グラフを `packets/reading.txt` に出力する。
+- `--estimate`: 従来経路と最適化経路の入出力バイト数を原文を出さずに JSON で比較出力する。
+
+## 作業先で Codex が書くもの（標準形式）
 
 pending.json は作成または更新が必要なファイルの拡張子を除いた名前と入力ハッシュの対応。各案の input に対応する値を入れる。変更時は以前の案との差を原文と照合してから更新する。ハッシュだけを付け替えない。手修正を保存し、途中の案は別名で書き終えてから置き換える。
 
