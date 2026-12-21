@@ -73,7 +73,14 @@ export async function logout() {
     if (!result.ok && result.status !== 401) throw Error();
   } else if (session.status !== 401) throw Error();
   localStorage.removeItem(pending);
-  document.body.replaceChildren("ログアウトしました。");
+  showLogin("ログアウトしました。");
+}
+
+function showLogin(message: string) {
+  const login = document.createElement("a");
+  login.href = "/auth/login";
+  login.textContent = "ログイン画面を開く";
+  document.body.replaceChildren(message, login);
 }
 
 export class Offline extends TypeError {}
@@ -84,10 +91,7 @@ export const request: typeof fetch = async (url, options) => {
     throw error;
   });
   if (response.status === 401 || response.status === 403) {
-    const login = document.createElement("a");
-    login.href = "/auth/login";
-    login.textContent = "ログイン画面を開く";
-    document.body.replaceChildren("ログインし直してください。", login);
+    showLogin("ログインし直してください。");
     await clear();
     throw Error("ログインしてください");
   }

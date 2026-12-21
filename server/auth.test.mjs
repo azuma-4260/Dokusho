@@ -56,6 +56,7 @@ test('本人確認と端末ごとの期限、更新、失効', async t => {
   const devices = await page.text();
   assert.match(devices, /ログアウト/);
   assert.match(devices, phoneWidth);
+  assert.match(devices, /<a href="\/">本棚/);
   const shared = await login(false);
   assert.doesNotMatch(shared.headers.getSetCookie()[0], /Expires|Max-Age/i);
   const second = cookieOf(shared);

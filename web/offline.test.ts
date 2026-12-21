@@ -1,4 +1,4 @@
-import { Offline, prepare, request } from "./offline.ts";
+import { Offline, logout, prepare, request } from "./offline.ts";
 
 const entries = new Map<string, string>();
 let screen = "保存した本とメモ";
@@ -48,3 +48,21 @@ globalThis.fetch = async () => {
   return Response.json({remember: false});
 };
 if (await prepare().catch(() => false) || contacted) throw Error("消去の完了前に再開しました");
+
+const done = <T>(target: T & {[key: string]: unknown}, event: string) => setTimeout(() => (target[event] as () => void)());
+Object.assign(globalThis, {indexedDB: {open() {
+  const store = {clear: () => ({result: undefined})};
+  const database = {transaction() {
+    const tx = {objectStore: () => store, oncomplete: () => {}};
+    done(tx, "oncomplete");
+    return tx;
+  }};
+  const open = {result: database, onsuccess: () => {}};
+  done(open, "onsuccess");
+  return open;
+}}});
+globalThis.fetch = async url => url === "/api/session" ? Response.json({csrf: "token"}) : new Response(null, {status: 204});
+await logout();
+if (!screen.startsWith("ログアウトしました。") || !screen.includes("](/auth/login)")) {
+  throw Error("ログアウト後にログイン画面へ移れません: " + screen);
+}

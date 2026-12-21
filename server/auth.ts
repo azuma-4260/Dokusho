@@ -50,7 +50,7 @@ function devicePage(devices: Device[], current: string, csrf: string) {
   });
   return reply(200, formHeaders, `<!doctype html>
 <html lang="ja"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ログイン中の端末</title>
-<h1>ログイン中の端末</h1><p>日時は協定世界時（UTC）です。</p>
+<h1>ログイン中の端末</h1><p><a href="/">本棚へ戻る</a></p><p>日時は協定世界時（UTC）です。</p>
 <ul>${forms.join('')}</ul></html>`);
 }
 
