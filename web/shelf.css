@@ -5,6 +5,8 @@ body {
   background: #faf8f2;
   color: #262b29;
   font: 1rem/1.7 system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 header, h1, h2, #books button { font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; }
 header { display: flex; align-items: center; gap: .8rem; border-bottom: 1px solid #bbb6a9; padding-bottom: .8rem; }
@@ -173,6 +175,7 @@ summary { cursor: pointer; }
   position: absolute;
   box-sizing: border-box;
   width: max-content;
+  max-width: none;
   padding: .15rem .45rem;
   border: 1px solid #cfae8e;
   border-radius: .85rem;
@@ -266,3 +269,15 @@ summary { cursor: pointer; }
 .memo textarea { box-sizing: border-box; width: 100%; font: inherit; padding: .7rem; }
 .memo button { margin: .25rem; min-height: 44px; }
 .memo a { display: block; padding: .5rem 0; }
+
+@media (orientation: landscape) and (min-width: 30rem) and (max-height: 30rem) and (pointer: coarse) {
+  dialog:has(.viewport) :is(.reader-header, #detail) { visibility: hidden; }
+  #detail .viewport {
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    height: auto;
+    border-radius: 0;
+    visibility: visible;
+  }
+}

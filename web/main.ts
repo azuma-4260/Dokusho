@@ -5,6 +5,7 @@ import { element, evidence } from "./evidence.ts";
 import { reader } from "./reader.ts";
 import { indexShelf, loadShelf } from "./shelf.ts";
 import { loadEdition } from "./edition.ts";
+import { sideways, uprightWidth } from "./viewport.ts";
 import { switchVersion, watchVersion } from "./update.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 
@@ -67,7 +68,7 @@ async function openBook(selected: Book, node?: string) {
       content.textContent = "リンク先の命題が見つかりません。";
       return;
     }
-    const sync = await openPosition(book.id, book.version, innerWidth, request, storage).catch(() => undefined);
+    const sync = await openPosition(book.id, book.version, uprightWidth(), request, storage).catch(() => undefined);
     if (storage && !notice.textContent) {
       try {
         if (!await Promise.race([shell, new Promise(resolve => setTimeout(resolve, 5000))])) throw Error();
@@ -81,7 +82,7 @@ async function openBook(selected: Book, node?: string) {
     const pending = document.createElement("details");
     pending.hidden = true;
     if (navigator.onLine) void showPending(book, pending);
-    const wide = matchMedia("(min-width: 42rem)").matches;
+    const wide = matchMedia("(min-width: 42rem)").matches && !matchMedia(sideways).matches;
     overview.open = wide && !sync?.saved;
     overview.className = "book-overview";
     overview.append(element("summary", "概要"), element("p", edition.book.overview));

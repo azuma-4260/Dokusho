@@ -20,6 +20,12 @@ export function fit(map: Size, frame: Size, least = 0): View {
   };
 }
 
+export const sideways = "(orientation: landscape) and (min-width: 30rem) and (max-height: 30rem) and (pointer: coarse)";
+
+export function uprightWidth() {
+  return matchMedia(sideways).matches ? Math.min(screen.width, screen.height) : innerWidth;
+}
+
 export const leastTitle = 10;
 export const titleSize = 24;
 export const leastScale = leastTitle / titleSize;

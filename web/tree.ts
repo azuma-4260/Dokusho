@@ -133,7 +133,7 @@ export function tree(
     }
   }
 
-  function layout(vertical: boolean, room?: number) {
+  function plan(vertical: boolean, room?: number) {
     const boxes = new Map<Branch, Box>();
     function measure(branch: Branch): Box {
       const {offsetWidth: width, offsetHeight: height} = branch.card;
@@ -142,25 +142,28 @@ export function tree(
       boxes.set(branch, box);
       return box;
     }
-    const plan = arrange(roots.map(measure), connections.map(({target, sources}, index) => ({
+    const drawing = arrange(roots.map(measure), connections.map(({target, sources}, index) => ({
       target: boxes.get(target)!, sources: sources.map(source => boxes.get(source)!),
       label: {width: labels[index].offsetWidth, height: labels[index].offsetHeight},
     })), vertical, room);
+    return {vertical, boxes, ...drawing};
+  }
 
+  function apply({vertical, boxes, ...drawing}: ReturnType<typeof plan>) {
     const move = (item: HTMLElement, {left, top}: {left: number; top: number}) => {
       item.style.left = left + "px";
       item.style.top = top + "px";
     };
     layer.dataset.direction = vertical ? "vertical" : "horizontal";
-    for (const [branch, box] of boxes) move(branch.card, plan.cards.get(box)!);
-    labels.forEach((label, index) => move(label, plan.labels[index]));
+    for (const [branch, box] of boxes) move(branch.card, drawing.cards.get(box)!);
+    labels.forEach((label, index) => move(label, drawing.labels[index]));
     svg.replaceChildren(marker);
-    for (const {d, link, end} of plan.lines) draw(d, link === undefined ? undefined : connections[link].edge, end);
-    layer.style.width = plan.width + "px";
-    layer.style.height = plan.height + "px";
-    svg.setAttribute("width", String(plan.width));
-    svg.setAttribute("height", String(plan.height));
+    for (const {d, link, end} of drawing.lines) draw(d, link === undefined ? undefined : connections[link].edge, end);
+    layer.style.width = drawing.width + "px";
+    layer.style.height = drawing.height + "px";
+    svg.setAttribute("width", String(drawing.width));
+    svg.setAttribute("height", String(drawing.height));
   }
 
-  return { layer, layout };
+  return { layer, plan, apply };
 }
