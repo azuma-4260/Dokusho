@@ -132,7 +132,7 @@ export function reader(
   }
   const current = () => pages.at(-1)!;
   const phone = matchMedia(sideways);
-  let rotated: {view: View; fitted?: View; placed: boolean; vertical?: boolean; before: string} | undefined;
+  let rotated: {view: View; fitted?: View; placed: boolean; vertical?: boolean; from: string[]; before: string} | undefined;
   const shown = () => rotated ?? current();
   const reached = () => JSON.stringify([position, ...current().expanded.keys()]);
   let map: ReturnType<typeof tree> | undefined;
@@ -210,7 +210,7 @@ export function reader(
     const moved = key(current().anchor) !== key(path);
     position = current().anchor = path;
     display();
-    if (opened || moved) center(path, Math.max(current().view.scale, 0.75));
+    if (opened || moved || !selectionVisible()) center(path, Math.max(current().view.scale, 0.75));
     frame.scrollIntoView({block: "nearest"});
     save();
   });
@@ -552,15 +552,17 @@ export function reader(
       phone.removeEventListener("change", rotate);
       return;
     }
-    const before = rotated?.before;
-    rotated = phone.matches ? {view: current().view, placed: false, before: reached()} : undefined;
+    const {from, before} = rotated ?? {};
+    rotated = phone.matches ? {view: current().view, placed: false, from: position, before: reached()} : undefined;
     graph.hidden = single && !rotated;
     if (!graph.hidden) {
       buildMap();
       placeMap();
       if (before && before !== reached() && !selectionVisible()) center(position, current().view.scale);
     }
-    if (!rotated) dialog.scrollTop = scrollTop;
+    if (rotated) return;
+    if (single && from && key(from) !== key(position)) pane.querySelector("h3")?.scrollIntoView();
+    else dialog.scrollTop = scrollTop;
   }
   phone.addEventListener("change", rotate);
 
@@ -661,7 +663,7 @@ export function reader(
     else if (!graph.hidden) placeMap();
   });
   resize.observe(frame);
-  if (phone.matches) rotated = {view: current().view, placed: false, before: reached()};
+  if (phone.matches) rotated = {view: current().view, placed: false, from: position, before: reached()};
   display();
   if (saved) requestAnimationFrame(() => {
     if (!section.isConnected) return;
