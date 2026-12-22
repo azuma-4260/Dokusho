@@ -5,7 +5,7 @@ import { element, markOrigin, origins, type Evidence } from "./evidence.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 import { tree } from "./tree.ts";
 import { inferences } from "./inferences.ts";
-import { move } from "./viewport.ts";
+import { compactScale, fit, leastScale, move, sideways, uprightWidth, type View } from "./viewport.ts";
 
 type Edge = BookDocument["edges"][number];
 type GraphPage = Omit<Page, "expanded"> & {expanded: Map<string, string[]>; placed: boolean};
@@ -131,6 +131,10 @@ export function reader(
     if (root) pages[0].expanded.set(root, [root]);
   }
   const current = () => pages.at(-1)!;
+  const phone = matchMedia(sideways);
+  let rotated: {view: View; fitted?: View; placed: boolean; vertical?: boolean; from: string[]; before: string} | undefined;
+  const shown = () => rotated ?? current();
+  const reached = () => JSON.stringify([position, ...current().expanded.keys()]);
   let map: ReturnType<typeof tree> | undefined;
 
   const log = document.createElement("details");
@@ -159,15 +163,19 @@ export function reader(
     const graphPages = pages.map(({path, anchor, expanded, view}) =>
       ({path, anchor, expanded: [...expanded.values()], view: {...view}}));
     status.textContent = "位置を保存中…";
-    void sync.save({pages: graphPages, path: position, single, width: innerWidth}).then(
+    void sync.save({pages: graphPages, path: position, single, width: uprightWidth()}).then(
       () => status.textContent = "",
       error => status.textContent = error instanceof TypeError ? "位置を保存できませんでした。" : error.message,
     );
   }
 
+  let scrollTop = dialog.scrollTop;
+  dialog.onscroll = () => {
+    if (!phone.matches) scrollTop = dialog.scrollTop;
+  };
   function remember() {
     steps.push({
-      single, position, edge, scrollTop: dialog.scrollTop,
+      single, position, edge, scrollTop,
       pages: pages.map(page => ({...page, expanded: new Map(page.expanded), view: {...page.view}})),
     });
   }
@@ -202,7 +210,7 @@ export function reader(
     const moved = key(current().anchor) !== key(path);
     position = current().anchor = path;
     display();
-    if (opened || moved) center(path, Math.max(current().view.scale, 0.75));
+    if (opened || moved || !selectionVisible()) center(path, Math.max(current().view.scale, 0.75));
     frame.scrollIntoView({block: "nearest"});
     save();
   });
@@ -260,8 +268,8 @@ export function reader(
     if (edge === relation) return;
     remember();
     edge = relation;
-    if (!single) updateSelection();
-    renderDetails(true);
+    updateSelection();
+    renderDetails(!rotated);
     save();
   }
 
@@ -379,8 +387,11 @@ export function reader(
 
   const percent = element("output", "");
   function renderView() {
-    const {x, y, scale} = current().view;
-    if (map) map.layer.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    const {x, y, scale} = shown().view;
+    if (map) {
+      map.layer.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+      map.layer.classList.toggle("compact", scale < compactScale);
+    }
     percent.textContent = new Intl.NumberFormat("ja", {style: "percent", maximumSignificantDigits: 3}).format(scale);
   }
 
@@ -388,13 +399,20 @@ export function reader(
     return map?.layer.querySelector<HTMLElement>(`.branch[data-path="${CSS.escape(key(path))}"]`);
   }
 
+  function selectionVisible() {
+    const bounds = (cardFor(position) ?? map!.layer).getBoundingClientRect();
+    const viewport = frame.getBoundingClientRect();
+    return bounds.right > viewport.left && bounds.left < viewport.right &&
+      bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+  }
+
   function center(path: string[], scale: number) {
     const card = cardFor(path);
     if (!card) {
-      fit();
+      showAll();
       return;
     }
-    current().view = {
+    shown().view = {
       x: frame.clientWidth / 2 - (card.offsetLeft + card.offsetWidth / 2) * scale,
       y: frame.clientHeight / 2 - (card.offsetTop + card.offsetHeight / 2) * scale,
       scale,
@@ -402,16 +420,13 @@ export function reader(
     renderView();
   }
 
-  function fit() {
+  function showAll() {
     if (!map || !frame.clientWidth) return;
-    const {clientWidth, clientHeight} = frame;
-    const {offsetWidth, offsetHeight} = map.layer;
-    const scale = Math.min(1, clientWidth / offsetWidth, clientHeight / offsetHeight);
-    current().view = {
-      x: (clientWidth - offsetWidth * scale) / 2,
-      y: (clientHeight - offsetHeight * scale) / 2,
-      scale,
-    };
+    shown().view = fit(
+      {width: map.layer.offsetWidth, height: map.layer.offsetHeight},
+      {width: frame.clientWidth, height: frame.clientHeight},
+      rotated || vertical.matches ? leastScale : 0,
+    );
     renderView();
   }
 
@@ -447,11 +462,8 @@ export function reader(
     buildMap();
     placeMap();
     const next = cardFor(path)!;
-    page.view = {
-      ...page.view,
-      x: page.view.x + (left - next.offsetLeft) * page.view.scale,
-      y: page.view.y + (top - next.offsetTop) * page.view.scale,
-    };
+    const {x, y, scale} = shown().view;
+    shown().view = {x: x + (left - next.offsetLeft) * scale, y: y + (top - next.offsetTop) * scale, scale};
     renderView();
     next.querySelector<HTMLElement>(".toggle")?.focus({preventScroll: true});
     save();
@@ -484,23 +496,39 @@ export function reader(
   }
 
   function placeMap() {
+    const {clientWidth, clientHeight} = frame;
+    if (!clientWidth || !map) return;
+    const {plan, apply} = map;
+    const draft = (upright: boolean) => plan(upright, upright ? clientWidth / leastScale : undefined);
+    if (rotated && rotated.vertical === undefined) {
+      const [down, right] = [true, false].map(upright => {
+        const {width, height} = draft(upright);
+        return Math.min(clientWidth / width, clientHeight / height);
+      });
+      rotated.vertical = down >= right;
+    }
+    apply(draft(rotated?.vertical ?? vertical.matches));
     const page = current();
-    if (!frame.clientWidth || !map) return;
-    map.layout(vertical.matches);
-    if (!page.placed) {
-      fit();
-      if (page.view.scale < 0.75) {
-        if (wide && !page.path.length && position[0] === doc.roots[0]) {
-          page.view = {x: 10, y: 10, scale: 0.75};
-          renderView();
-        } else center(position, 0.75);
-      }
-      page.placed = true;
-    } else renderView();
+    const state = shown();
+    if (state.placed) {
+      renderView();
+      return;
+    }
+    state.placed = true;
+    showAll();
+    if (rotated) {
+      if (!selectionVisible()) center(position, rotated.view.scale);
+      rotated.fitted = rotated.view;
+    } else if (page.view.scale < 0.75) {
+      if (wide && !page.path.length && position[0] === doc.roots[0]) {
+        page.view = {x: 10, y: 10, scale: 0.75};
+        renderView();
+      } else center(position, 0.75);
+    }
   }
 
   function display() {
-    graph.hidden = single;
+    graph.hidden = single && !rotated;
     pane.hidden = !single;
     readingOverview.hidden = !single;
     if (single) readingOverview.append(overview);
@@ -513,15 +541,34 @@ export function reader(
     readingButton.setAttribute("aria-pressed", String(single));
     showTrail();
     renderDetails();
-    if (!single) {
+    if (!graph.hidden) {
       buildMap();
       placeMap();
     }
   }
 
+  function rotate() {
+    if (!section.isConnected) {
+      phone.removeEventListener("change", rotate);
+      return;
+    }
+    const {from, before} = rotated ?? {};
+    rotated = phone.matches ? {view: current().view, placed: false, from: position, before: reached()} : undefined;
+    graph.hidden = single && !rotated;
+    if (!graph.hidden) {
+      buildMap();
+      placeMap();
+      if (before && before !== reached() && !selectionVisible()) center(position, current().view.scale);
+    }
+    if (rotated) return;
+    if (single && from && key(from) !== key(position)) pane.querySelector("h3")?.scrollIntoView();
+    else dialog.scrollTop = scrollTop;
+  }
+  phone.addEventListener("change", rotate);
+
   function zoom(factor: number, point?: {x: number; y: number}) {
     const center = point ?? {x: frame.clientWidth / 2, y: frame.clientHeight / 2};
-    current().view = move(current().view, center, center, factor);
+    shown().view = move(shown().view, center, center, factor);
     renderView();
     if (point) {
       clearTimeout(wheelSave);
@@ -537,7 +584,7 @@ export function reader(
       edge = undefined;
       display();
     }
-    fit();
+    showAll();
     save();
   }));
   function point(event: MouseEvent) {
@@ -573,7 +620,7 @@ export function reader(
     const before = gesture();
     pointers.set(event.pointerId, next);
     const after = gesture();
-    current().view = move(current().view, before, after, before.distance ? after.distance / before.distance : 1);
+    shown().view = move(shown().view, before, after, before.distance ? after.distance / before.distance : 1);
     renderView();
   };
   frame.onpointerup = frame.onpointercancel = event => {
@@ -587,37 +634,41 @@ export function reader(
     if (!(event.target instanceof HTMLElement) || event.target === frame || !event.target.matches(":focus-visible")) return;
     const target = event.target.getBoundingClientRect();
     const bounds = frame.getBoundingClientRect();
-    const view = current().view;
+    const view = {...shown().view};
     if (target.top < bounds.top || target.bottom > bounds.bottom) view.y += bounds.top + (bounds.height - target.height) / 2 - target.top;
     if (target.left < bounds.left || target.right > bounds.right) view.x += bounds.left + (bounds.width - target.width) / 2 - target.left;
+    shown().view = view;
     renderView();
   });
   frame.addEventListener("keydown", event => {
     if (event.target !== frame) return;
     const distance = 45;
-    if (event.key === "ArrowLeft") current().view.x += distance;
-    else if (event.key === "ArrowRight") current().view.x -= distance;
-    else if (event.key === "ArrowUp") current().view.y += distance;
-    else if (event.key === "ArrowDown") current().view.y -= distance;
+    const view = {...shown().view};
+    if (event.key === "ArrowLeft") view.x += distance;
+    else if (event.key === "ArrowRight") view.x -= distance;
+    else if (event.key === "ArrowUp") view.y += distance;
+    else if (event.key === "ArrowDown") view.y -= distance;
     else return;
+    shown().view = view;
     event.preventDefault();
     renderView();
     save();
   });
   const resize = new ResizeObserver(() => {
+    if (rotated && rotated.view === rotated.fitted) {
+      rotated.placed = false;
+      rotated.vertical = undefined;
+    }
     if (!section.isConnected) resize.disconnect();
-    else if (!single) placeMap();
+    else if (!graph.hidden) placeMap();
   });
   resize.observe(frame);
+  if (phone.matches) rotated = {view: current().view, placed: false, from: position, before: reached()};
   display();
   if (saved) requestAnimationFrame(() => {
     if (!section.isConnected) return;
-    if (!single && map) {
-      const bounds = (cardFor(position) ?? map.layer).getBoundingClientRect();
-      const viewport = frame.getBoundingClientRect();
-      if (bounds.right <= viewport.left || bounds.left >= viewport.right ||
-          bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) center(position, 0.75);
-    }
+    if (rotated) return;
+    if (!single && map && !selectionVisible()) center(position, 0.75);
     (single ? pane : frame).scrollIntoView({block: "nearest"});
   });
   return section;
