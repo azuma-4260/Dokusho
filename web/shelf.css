@@ -156,6 +156,9 @@ summary { cursor: pointer; }
   font-size: .78rem;
   margin-top: .2rem;
 }
+.tree.compact .branch .claim { padding: .3rem .4rem; }
+.tree.compact .claim :is(small, span) { display: none; }
+.tree.compact .claim b { font-size: 1.5rem; line-height: 1.2; }
 .tree .branch .toggle {
   flex: 0 0 44px;
   padding: 0;

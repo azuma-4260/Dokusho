@@ -5,7 +5,7 @@ import { element, markOrigin, origins, type Evidence } from "./evidence.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 import { tree } from "./tree.ts";
 import { inferences } from "./inferences.ts";
-import { fit, move } from "./viewport.ts";
+import { compactScale, fit, leastScale, move } from "./viewport.ts";
 
 type Edge = BookDocument["edges"][number];
 type GraphPage = Omit<Page, "expanded"> & {expanded: Map<string, string[]>; placed: boolean};
@@ -380,7 +380,10 @@ export function reader(
   const percent = element("output", "");
   function renderView() {
     const {x, y, scale} = current().view;
-    if (map) map.layer.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    if (map) {
+      map.layer.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+      map.layer.classList.toggle("compact", scale < compactScale);
+    }
     percent.textContent = new Intl.NumberFormat("ja", {style: "percent", maximumSignificantDigits: 3}).format(scale);
   }
 
@@ -407,6 +410,7 @@ export function reader(
     current().view = fit(
       {width: map.layer.offsetWidth, height: map.layer.offsetHeight},
       {width: frame.clientWidth, height: frame.clientHeight},
+      vertical.matches ? leastScale : 0,
     );
     renderView();
   }
@@ -482,7 +486,7 @@ export function reader(
   function placeMap() {
     const page = current();
     if (!frame.clientWidth || !map) return;
-    map.layout(vertical.matches);
+    map.layout(vertical.matches, vertical.matches ? frame.clientWidth / leastScale : undefined);
     if (!page.placed) {
       showAll();
       if (page.view.scale < 0.75) {

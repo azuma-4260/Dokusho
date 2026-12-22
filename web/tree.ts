@@ -133,10 +133,11 @@ export function tree(
     }
   }
 
-  function layout(vertical: boolean) {
+  function layout(vertical: boolean, room?: number) {
     const boxes = new Map<Branch, Box>();
     function measure(branch: Branch): Box {
       const {offsetWidth: width, offsetHeight: height} = branch.card;
+      branch.card.style.height = height + "px";
       const box = {width, height, children: branch.children.map(measure)};
       boxes.set(branch, box);
       return box;
@@ -144,7 +145,7 @@ export function tree(
     const plan = arrange(roots.map(measure), connections.map(({target, sources}, index) => ({
       target: boxes.get(target)!, sources: sources.map(source => boxes.get(source)!),
       label: {width: labels[index].offsetWidth, height: labels[index].offsetHeight},
-    })), vertical);
+    })), vertical, room);
 
     const move = (item: HTMLElement, {left, top}: {left: number; top: number}) => {
       item.style.left = left + "px";

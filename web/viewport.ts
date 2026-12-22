@@ -11,7 +11,16 @@ export function move(view: View, from: Point, to: Point, factor: number): View {
   };
 }
 
-export function fit(map: Size, frame: Size): View {
-  const scale = Math.min(1, frame.width / map.width, frame.height / map.height);
-  return {x: (frame.width - map.width * scale) / 2, y: (frame.height - map.height * scale) / 2, scale};
+export function fit(map: Size, frame: Size, least = 0): View {
+  const scale = Math.min(1, Math.max(least, Math.min(frame.width / map.width, frame.height / map.height)));
+  return {
+    x: Math.max(0, (frame.width - map.width * scale) / 2),
+    y: Math.max(0, (frame.height - map.height * scale) / 2),
+    scale,
+  };
 }
+
+export const leastTitle = 10;
+export const titleSize = 24;
+export const leastScale = leastTitle / titleSize;
+export const compactScale = leastTitle / 16;
