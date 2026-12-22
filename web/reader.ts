@@ -5,7 +5,7 @@ import { element, markOrigin, origins, type Evidence } from "./evidence.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 import { tree } from "./tree.ts";
 import { inferences } from "./inferences.ts";
-import { move } from "./viewport.ts";
+import { fit, move } from "./viewport.ts";
 
 type Edge = BookDocument["edges"][number];
 type GraphPage = Omit<Page, "expanded"> & {expanded: Map<string, string[]>; placed: boolean};
@@ -391,7 +391,7 @@ export function reader(
   function center(path: string[], scale: number) {
     const card = cardFor(path);
     if (!card) {
-      fit();
+      showAll();
       return;
     }
     current().view = {
@@ -402,16 +402,12 @@ export function reader(
     renderView();
   }
 
-  function fit() {
+  function showAll() {
     if (!map || !frame.clientWidth) return;
-    const {clientWidth, clientHeight} = frame;
-    const {offsetWidth, offsetHeight} = map.layer;
-    const scale = Math.min(1, clientWidth / offsetWidth, clientHeight / offsetHeight);
-    current().view = {
-      x: (clientWidth - offsetWidth * scale) / 2,
-      y: (clientHeight - offsetHeight * scale) / 2,
-      scale,
-    };
+    current().view = fit(
+      {width: map.layer.offsetWidth, height: map.layer.offsetHeight},
+      {width: frame.clientWidth, height: frame.clientHeight},
+    );
     renderView();
   }
 
@@ -488,7 +484,7 @@ export function reader(
     if (!frame.clientWidth || !map) return;
     map.layout(vertical.matches);
     if (!page.placed) {
-      fit();
+      showAll();
       if (page.view.scale < 0.75) {
         if (wide && !page.path.length && position[0] === doc.roots[0]) {
           page.view = {x: 10, y: 10, scale: 0.75};
@@ -537,7 +533,7 @@ export function reader(
       edge = undefined;
       display();
     }
-    fit();
+    showAll();
     save();
   }));
   function point(event: MouseEvent) {

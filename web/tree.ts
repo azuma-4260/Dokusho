@@ -1,4 +1,5 @@
 import { element, markOrigin, origins } from "./evidence.ts";
+import { arrange, type Box } from "./layout.ts";
 import type { BookDocument } from "../cli/book.d.ts";
 
 type Node = BookDocument["nodes"][number];
@@ -8,12 +9,6 @@ type Branch = {
   node: Node;
   card: HTMLElement;
   children: Branch[];
-  depth: number;
-  primary: number;
-  breadth: number;
-  length: number;
-  size: number;
-  span: number;
 };
 type Actions = {
   select: (path: string[]) => void;
@@ -21,8 +16,6 @@ type Actions = {
   reason: (edge: Edge) => void;
 };
 
-const gap = 26;
-const margin = 20;
 const svgNamespace = "http://www.w3.org/2000/svg";
 let treeId = 0;
 
@@ -44,7 +37,6 @@ export function tree(
   layer.className = "tree";
   const branches: Branch[] = [];
   const occurrences = new Map<string, Branch[]>();
-  const lengths: number[] = [];
   const svg = document.createElementNS(svgNamespace, "svg");
   svg.setAttribute("aria-hidden", "true");
   const marker = document.createElementNS(svgNamespace, "marker");
@@ -87,9 +79,7 @@ export function tree(
       card.append(toggle);
     }
     layer.append(card);
-    const branch: Branch = {
-      path, node, card, children: [], depth, primary: 0, breadth: 0, length: 0, size: 0, span: 0,
-    };
+    const branch: Branch = {path, node, card, children: []};
     branches.push(branch);
     const copies = occurrences.get(node.id) ?? [];
     if (!copies.length) occurrences.set(node.id, copies);
@@ -124,143 +114,51 @@ export function tree(
     return control;
   });
 
+  function draw(d: string, relation?: Edge, end = false) {
+    const line = document.createElementNS(svgNamespace, "path");
+    line.setAttribute("d", d);
+    line.setAttribute("class", relation ? "logic-line" : "branch-line");
+    if (relation) {
+      line.dataset.edge = relation.id;
+      if (relation.id === activeEdge?.id) line.classList.add("selected");
+    }
+    if (end) line.setAttribute("marker-end", "url(#" + markerId + ")");
+    svg.append(line);
+    if (relation) {
+      const hit = document.createElementNS(svgNamespace, "path");
+      hit.setAttribute("d", d);
+      hit.setAttribute("class", "logic-hit");
+      hit.addEventListener("click", () => actions.reason(relation));
+      svg.append(hit);
+    }
+  }
+
   function layout(vertical: boolean) {
-    layer.dataset.direction = vertical ? "vertical" : "horizontal";
-    const xy = (primary: number, breadth: number) => vertical ? [breadth, primary] : [primary, breadth];
-    const point = (primary: number, breadth: number) => xy(primary, breadth).join(",");
-    const place = (item: HTMLElement, primary: number, breadth: number) => {
-      const [left, top] = xy(primary, breadth);
+    const boxes = new Map<Branch, Box>();
+    function measure(branch: Branch): Box {
+      const {offsetWidth: width, offsetHeight: height} = branch.card;
+      const box = {width, height, children: branch.children.map(measure)};
+      boxes.set(branch, box);
+      return box;
+    }
+    const plan = arrange(roots.map(measure), connections.map(({target, sources}, index) => ({
+      target: boxes.get(target)!, sources: sources.map(source => boxes.get(source)!),
+      label: {width: labels[index].offsetWidth, height: labels[index].offsetHeight},
+    })), vertical);
+
+    const move = (item: HTMLElement, {left, top}: {left: number; top: number}) => {
       item.style.left = left + "px";
       item.style.top = top + "px";
     };
-    function connect(points: string[], relation?: Edge, end = false) {
-      const line = document.createElementNS(svgNamespace, "path");
-      line.setAttribute("d", "M" + points.join(" L"));
-      line.setAttribute("class", relation ? "logic-line" : "branch-line");
-      if (relation) {
-        line.dataset.edge = relation.id;
-        if (relation.id === activeEdge?.id) line.classList.add("selected");
-      }
-      if (end) line.setAttribute("marker-end", "url(#" + markerId + ")");
-      svg.append(line);
-      if (relation) {
-        const hit = document.createElementNS(svgNamespace, "path");
-        hit.setAttribute("d", line.getAttribute("d")!);
-        hit.setAttribute("class", "logic-hit");
-        hit.addEventListener("click", () => actions.reason(relation));
-        svg.append(hit);
-      }
-    }
-
-    lengths.length = 0;
+    layer.dataset.direction = vertical ? "vertical" : "horizontal";
+    for (const [branch, box] of boxes) move(branch.card, plan.cards.get(box)!);
+    labels.forEach((label, index) => move(label, plan.labels[index]));
     svg.replaceChildren(marker);
-    for (const branch of branches) {
-      branch.length = vertical ? branch.card.offsetHeight : branch.card.offsetWidth;
-      branch.size = vertical ? branch.card.offsetWidth : branch.card.offsetHeight;
-      lengths[branch.depth] = Math.max(lengths[branch.depth] ?? 0, branch.length);
-    }
-    const groupSpan = (group: Branch[]) =>
-      group.reduce((total, branch) => total + branch.span, Math.max(0, group.length - 1) * gap);
-    function measure(branch: Branch) {
-      branch.children.forEach(measure);
-      branch.span = Math.max(branch.size, groupSpan(branch.children));
-    }
-    roots.forEach(measure);
-
-    const crossDepth = connections.filter(({target, sources}) => sources.some(source => source.depth !== target.depth));
-    const rail = new Map(crossDepth.map((connection, index) => [connection, margin + index * 9]));
-    const first = margin + crossDepth.length * 9;
-    function arrange(group: Branch[], start: number) {
-      for (const branch of group) {
-        branch.breadth = start + branch.span / 2;
-        arrange(branch.children, branch.breadth - groupSpan(branch.children) / 2);
-        start += branch.span + gap;
-      }
-    }
-    arrange(roots, first);
-    const sourcePort = (branch: Branch, index: number) => branch.breadth + (vertical ? 36 : 14) + index % 3 * 4;
-    const targetPort = (branch: Branch) => branch.breadth - (vertical ? 36 : 15);
-    const bands: {size: number; spans: [number, number][]}[][] = lengths.map(() => []);
-    const lanes = connections.map((connection, index) => {
-      const {target, sources} = connection;
-      const label = labels[index];
-      const center = targetPort(target);
-      const across = vertical ? label.offsetWidth : label.offsetHeight;
-      const positions = [center - across / 2, center + across / 2,
-        ...sources.filter(source => source.depth === target.depth).map(sourcePort)];
-      if (rail.has(connection)) positions.push(rail.get(connection)!);
-      const start = Math.min(...positions) - 5;
-      const end = Math.max(...positions) + 5;
-      const band = bands[target.depth];
-      let lane = band.findIndex(item => item.spans.every(([left, right]) => end < left || right < start));
-      if (lane < 0) {
-        lane = band.length;
-        band.push({size: 0, spans: []});
-      }
-      band[lane].spans.push([start, end]);
-      band[lane].size = Math.max(band[lane].size, vertical ? label.offsetHeight : label.offsetWidth);
-      return lane;
-    });
-    const offsets = bands.map(band => {
-      let start = 28;
-      return band.map(({size}) => {
-        const center = start + size / 2;
-        start += size + 10;
-        return center;
-      });
-    });
-    const depthStarts = [margin];
-    lengths.forEach((length, depth) => {
-      const labelsWidth = bands[depth].reduce((total, lane) => total + lane.size + 10, 0);
-      depthStarts.push(depthStarts[depth] + length + Math.max(vertical ? 92 : 130, labelsWidth + 62));
-    });
-    for (const branch of branches) {
-      branch.primary = depthStarts[branch.depth];
-      place(branch.card, branch.primary, branch.breadth - branch.size / 2);
-    }
-    for (const branch of branches) {
-      for (const child of branch.children) {
-        const turn = child.primary - 18;
-        connect([
-          point(branch.primary + branch.length, branch.breadth), point(turn, branch.breadth),
-          point(turn, child.breadth), point(child.primary, child.breadth),
-        ]);
-      }
-    }
-
-    function exit(branch: Branch) {
-      return depthStarts[branch.depth] + lengths[branch.depth];
-    }
-    connections.forEach((connection, index) => {
-      const {edge, target, sources} = connection;
-      const junction = exit(target) + offsets[target.depth][lanes[index]];
-      const targetSide = targetPort(target);
-      sources.forEach((source, sourceIndex) => {
-        const sourceSide = sourcePort(source, sourceIndex);
-        const start = point(source.primary + source.length, sourceSide);
-        if (source.depth === target.depth) {
-          connect([start, point(junction, sourceSide), point(junction, targetSide)], edge);
-        } else {
-          const lane = exit(source) + 14 + index % 5 * 7;
-          const across = rail.get(connection)!;
-          connect([start, point(lane, sourceSide), point(lane, across),
-            point(junction, across), point(junction, targetSide)], edge);
-        }
-      });
-      connect([point(junction, targetSide), point(target.primary + target.length + 1, targetSide)], edge, true);
-      const label = labels[index];
-      place(label, junction - (vertical ? label.offsetHeight : label.offsetWidth) / 2,
-        targetSide - (vertical ? label.offsetWidth : label.offsetHeight) / 2);
-    });
-
-    const lastDepth = lengths.length - 1;
-    const trailing = connections.filter(({target, sources}) => target.depth === lastDepth || sources.some(source => source.depth === lastDepth));
-    const end = trailing.length ? depthStarts.at(-1)! : depthStarts[lastDepth] + lengths[lastDepth] + margin;
-    const [width, height] = xy(end, first + groupSpan(roots) + margin);
-    layer.style.width = width + "px";
-    layer.style.height = height + "px";
-    svg.setAttribute("width", String(width));
-    svg.setAttribute("height", String(height));
+    for (const {d, link, end} of plan.lines) draw(d, link === undefined ? undefined : connections[link].edge, end);
+    layer.style.width = plan.width + "px";
+    layer.style.height = plan.height + "px";
+    svg.setAttribute("width", String(plan.width));
+    svg.setAttribute("height", String(plan.height));
   }
 
   return { layer, layout };
